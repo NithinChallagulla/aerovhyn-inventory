@@ -32,8 +32,56 @@ function setUser(user){state.user=user;$("#userName").textContent=user.displayNa
 async function login(e){e.preventDefault();$("#loginError").textContent="";const btn=$("#loginForm button");btn.disabled=true;btn.textContent="Signing in…";try{const result=await api("login",{method:"POST",body:JSON.stringify({username:$("#username").value,password:$("#password").value})});setUser(result.user);await loadData();showApp();toast("Welcome to Aerovhyn Inventory")}catch(err){$("#loginError").textContent=err.message}finally{btn.disabled=false;btn.innerHTML='Sign in <span>→</span>'}}
 function showApp(){$("#loginView").classList.add("hidden");$("#appView").classList.remove("hidden");renderPage()}
 function showLogin(){$("#appView").classList.add("hidden");$("#loginView").classList.remove("hidden")}
-async function loadData(){state.data=await api("bootstrap")}
-async function logout(){try{await api("logout",{method:"POST",body:"{}"})}catch{}state.user=null;showLogin()}
+const recentAssetChanges = new Map();
+let assetPollRunning = false;
+let pendingAsset = null;
+
+function mergeAssetChanges(rows) {
+ const merged = rows.slice();
+ for (const [id, change] of recentAssetChanges) {
+   const index = merged.findIndex(row => row.id === id);
+   const current = merged[index];
+   if (Date.now() >= change.expires || (change.record ? current && current.updatedAt >= change.record.updatedAt : !current)) {
+     recentAssetChanges.delete(id);
+     continue;
+   }
+   if (!change.record) merged.splice(index, 1);
+   else if (index < 0) merged.unshift(change.record);
+   else merged[index] = change.record;
+ }
+ return merged;
+}
+
+async function loadData(){
+ const data=await api("bootstrap");
+ data.assets=mergeAssetChanges(data.assets);
+ state.data=data;
+}
+
+async function refreshAssets(){
+ const user=state.user;
+ if(assetPollRunning || !user || document.hidden || state.page!=="assets" || $("#recordDialog").open)return;
+ assetPollRunning=true;
+ try{
+   const rows=await api("assets");
+   if(state.user!==user || state.page!=="assets" || $("#recordDialog").open)return;
+   const merged=mergeAssetChanges(rows);
+   if(JSON.stringify(merged)===JSON.stringify(state.data.assets))return;
+   state.data.assets=merged;
+   const search=$("#tableSearch");
+   const value=search?.value||"";
+   const focused=document.activeElement===search;
+   const cursor=search?.selectionStart;
+   renderPage();
+   const next=$("#tableSearch");
+   next.value=value;
+   next.dispatchEvent(new Event("input",{bubbles:true}));
+   if(focused){next.focus();next.setSelectionRange(cursor,cursor)}
+ }catch{/* Keep the last loaded rows and retry on the next tick. */}
+ finally{assetPollRunning=false}
+}
+setInterval(refreshAssets,2000);
+async function logout(){try{await api("logout",{method:"POST",body:"{}"})}catch{}state.user=null;pendingAsset=null;recentAssetChanges.clear();showLogin()}
 function go(page){state.page=page;$("#sidebar").classList.remove("open");document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.page===page));renderPage()}
 function pageHead(title,subtitle,button=""){return `<div class="page-head"><div><h3>${title}</h3><p>${subtitle}</p></div><div class="head-actions">${button}</div></div>`}
 function stat(label,value,note,icon){return `<div class="stat-card"><div class="stat-top"><span>${label}</span><span class="stat-icon">${icon}</span></div><div class="stat-value">${value}</div><div class="stat-note">${note}</div></div>`}
@@ -49,7 +97,11 @@ function renderDashboard(){
  <section class="panel"><div class="panel-head"><h3>Recent activity</h3><small>LAST 7 EVENTS</small></div><div class="activity-list">${activity.length?activity.map(a=>`<div class="activity-row"><i class="activity-bullet"></i><div><b>${esc(a.action)} · ${esc(a.entity)}</b><small>${esc(a.username)} · ${date(a.at)} ${esc(a.details||"")}</small></div></div>`).join(""):`<div class="empty">No activity recorded yet.</div>`}</div></section></div>`;
 }
 function renderTable(page){
- const rows=state.data[page]||[],cfg=config[page];
+ let rows=state.data[page]||[];
+ const cfg=config[page];
+ if(page==="assets" && pendingAsset){
+   rows=pendingAsset.id ? rows.map(row=>row.id===pendingAsset.id?pendingAsset:row) : [pendingAsset,...rows];
+ }
  const cols=page==="assets"?[["id","Asset ID"],["name","Asset"],["category","Category"],["serialNumber","Serial no."],["location","Location"],["condition","Condition"]]:
  page==="stock"?[["id","SKU ID"],["name","Item"],["sku","Part no."],["quantity","Available"],["unit","Unit"],["reorderLevel","Reorder at"],["location","Location"]]:
  page==="movements"?[["id","Movement ID"],["itemName","Item"],["type","Movement"],["quantity","Qty"],["beforeQuantity","Before"],["afterQuantity","After"],["reference","Reference"],["performedBy","By"],["createdAt","Date"]]:
@@ -58,7 +110,7 @@ function renderTable(page){
  page==="procurement"?[["id","Record ID"],["poNumber","PO number"],["vendor","Vendor"],["description","Description"],["amount","Amount"],["paymentStatus","Payment"],["status","Status"]]:
  [["id","Task ID"],["title","Task"],["assetId","Asset ID"],["taskType","Type"],["priority","Priority"],["dueDate","Due date"],["assignedTo","Assigned to"],["status","Status"]];
  return `${pageHead(cfg.title,cfg.subtitle,`${page==="stock"?`<button class="secondary" data-page="movements">View movement ledger</button>`:""}<button class="primary" data-new="${page}">＋ Add ${page==="assets"?"asset":page==="stock"?"stock item":page==="locations"?"location":page==="projects"?"project":page==="procurement"?"purchase":page==="movements"?"movement":"task"}</button>`)}
- <section class="table-panel"><div class="table-toolbar"><input class="search" id="tableSearch" placeholder="Search ${cfg.title.toLowerCase()}…"><span class="muted">${rows.length} records</span></div><div class="table-wrap"><table><thead><tr>${cols.map(c=>`<th>${c[1]}</th>`).join("")}<th>Actions</th></tr></thead><tbody id="tableBody">${rows.length?rows.map(row=>`<tr data-row="${esc(row.id)}">${cols.map(c=>`<td>${c[0]==="condition"||c[0]==="status"||c[0]==="priority"?tag(row[c[0]]):c[0]==="amount"?money(row[c[0]]):c[0].toLowerCase().includes("date")?date(row[c[0]]):esc(row[c[0]]??"—")}</td>`).join("")}<td>${page==="movements"?'<span class="tag">Ledger</span>':`<div class="row-actions"><button class="mini-btn" data-edit="${esc(row.id)}">Edit</button><button class="mini-btn" data-delete="${esc(row.id)}">Delete</button></div>`}</td></tr>`).join(""):`<tr><td colspan="${cols.length+1}"><div class="empty">No records yet. Use “Add” to create your first record.</div></td></tr>`}</tbody></table></div></section>`;
+ <section class="table-panel"><div class="table-toolbar"><input class="search" id="tableSearch" placeholder="Search ${cfg.title.toLowerCase()}…"><span class="muted">${rows.length} records</span></div><div class="table-wrap"><table><thead><tr>${cols.map(c=>`<th>${c[1]}</th>`).join("")}<th>Actions</th></tr></thead><tbody id="tableBody">${rows.length?rows.map(row=>`<tr data-row="${esc(row.id)}">${cols.map(c=>`<td>${c[0]==="condition"||c[0]==="status"||c[0]==="priority"?tag(row[c[0]]):c[0]==="amount"?money(row[c[0]]):c[0].toLowerCase().includes("date")?date(row[c[0]]):esc(row[c[0]]??"—")}</td>`).join("")}<td>${row===pendingAsset?'<span class="tag">Saving…</span>':page==="movements"?'<span class="tag">Ledger</span>':`<div class="row-actions"><button class="mini-btn" data-edit="${esc(row.id)}">Edit</button><button class="mini-btn" data-delete="${esc(row.id)}">Delete</button></div>`}</td></tr>`).join(""):`<tr><td colspan="${cols.length+1}"><div class="empty">No records yet. Use “Add” to create your first record.</div></td></tr>`}</tbody></table></div></section>`;
 }
 function renderMovements(){
  const rows=state.data.movements||[];
@@ -88,6 +140,7 @@ function renderPage(){
  root.innerHTML=state.page==="dashboard"?renderDashboard():state.page==="activity"?renderActivity():state.page==="users"?renderUsers():state.page==="maintenance"?renderMaintenance():state.page==="movements"?renderMovements():renderTable(state.page);
 }
 function openDialog(page,id=null){
+ if(pendingAsset){toast("Finishing the current asset save…");return}
  const cfg=config[page];if(!cfg)return;
  const row=id?(state.data[page]||[]).find(x=>x.id===id):{};
  state.editing={page,id};$("#dialogTitle").textContent=id?`Edit ${cfg.title.slice(0,-1)}`:`Add ${cfg.title.slice(0,-1)}`;$("#dialogEyebrow").textContent=id?`EDIT ${id}`:`NEW ${page.toUpperCase()}`;
@@ -102,6 +155,7 @@ function openDialog(page,id=null){
 async function saveRecord(e){
  e.preventDefault();
  const saveButton=$("#recordForm button[type=submit]");
+ const user=state.user;
  const {page,id}=state.editing||{};
  if(!page || saveButton.disabled)return;
  saveButton.disabled=true;
@@ -110,27 +164,42 @@ async function saveRecord(e){
  for(const [k,v] of Object.entries(body)) if(v==="") body[k]="";
  for(const [k,v] of Object.entries(body)) if(["quantity","reorderLevel","unitCost","purchaseCost","purchaseDate","amount","cost"].includes(k)&&v!==""&&k!=="purchaseDate") body[k]=Number(v);
  try{
+   if(page==="assets"){
+     pendingAsset={...body,id:id||""};
+     $("#recordDialog").close();
+     go("assets");
+   }
    const route=id?`${page}/${encodeURIComponent(id)}`:page==="movements"?"stock-movement":page;
    const result=await api(page==="assets"?route+"?includeActivity=1":route,{method:id?"PUT":"POST",body:JSON.stringify(body)});
+   if(state.user!==user)return;
    state.editing=null;
    $("#recordDialog").close();
    if(page==="assets"){
+     pendingAsset=null;
      const record=result.record??result;
+     recentAssetChanges.set(record.id,{record,expires:Date.now()+60000});
      const rows=state.data.assets;
      const index=rows.findIndex(asset=>asset.id===record.id);
      if(index<0) rows.unshift(record);
      else rows[index]=record;
      if(result.activity) state.data.activity=[result.activity,...state.data.activity.filter(entry=>entry.id!==result.activity.id)].slice(0,500);
-     go("assets");
+     renderPage();
    }else{
      try {await loadData();renderPage()} catch {toast("Record saved. Refresh to see the latest data.");return}
    }
    toast(id?"Record updated":"Record created");
- }catch(err){toast(err.message)} finally {saveButton.disabled=false;saveButton.textContent="Save record"}
+ }catch(err){
+   if(pendingAsset){
+     pendingAsset=null;
+     renderPage();
+     if(state.user)$("#recordDialog").showModal();
+   }
+   toast(err.message);
+ } finally {saveButton.disabled=false;saveButton.textContent="Save record"}
 }
 async function deleteRecord(page,id){
  if(!confirm(`Delete ${id}? This action cannot be undone.`))return;
- try{await api(`${page}/${encodeURIComponent(id)}`,{method:"DELETE"});await loadData();renderPage();toast("Record deleted")}catch(e){toast(e.message)}
+ try{await api(`${page}/${encodeURIComponent(id)}`,{method:"DELETE"});if(page==="assets")recentAssetChanges.set(id,{record:null,expires:Date.now()+60000});await loadData();renderPage();toast("Record deleted")}catch(e){toast(e.message)}
 }
 document.addEventListener("click",e=>{
  const nav=e.target.closest("[data-page]");if(nav){go(nav.dataset.page);return}
