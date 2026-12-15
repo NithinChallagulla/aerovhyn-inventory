@@ -55,7 +55,14 @@ function collections(store) {
 function response(statusCode,data,extraHeaders={}) {
   return {statusCode,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"Content-Type","Access-Control-Allow-Methods":"GET,POST,PUT,DELETE,OPTIONS",...extraHeaders},body:JSON.stringify(data)};
 }
-const idFor = (prefix,items) => `${prefix}-${String(items.length+1).padStart(4,"0")}`;
+function idFor(prefix, items) {
+  let highest = 0;
+  for (const {id} of items) {
+    const suffix = String(id).slice(prefix.length + 1);
+    if (String(id).startsWith(prefix + "-") && /^\d+$/.test(suffix)) highest = Math.max(highest, Number(suffix));
+  }
+  return `${prefix}-${String(highest + 1).padStart(4,"0")}`;
+}
 const publicUser = u => ({id:u.id,username:u.username,displayName:u.displayName,role:u.role,active:u.active});
 export function handler(event) {
   return handleRequest(event, true);
@@ -78,7 +85,7 @@ async function handleRequest(event, deployed) {
     if (deployed) {
       const { connectLambda, getStore } = await import("@netlify/blobs");
       connectLambda(event);
-      store = getStore({name: "aerovhyn-inventory-v1", consistency: "strong"});
+      store = getStore("aerovhyn-inventory-v1");
     }
     const {readCollection, writeCollection} = collections(store);
     if (route==="health" && event.httpMethod==="GET") {
@@ -151,6 +158,7 @@ async function handleRequest(event, deployed) {
     }
     if (event.httpMethod==="GET") return response(200,rows);
     if (event.httpMethod==="POST") {
+      if (body.id && rows.some(row => row.id === body.id)) return response(409,{error:"Record ID already exists"});
       const row={...body,id:body.id||idFor(collection.slice(0,3).toUpperCase(),rows),createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
       rows.unshift(row);
       await writeCollection(collection,rows);

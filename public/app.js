@@ -58,7 +58,7 @@ function renderTable(page){
  page==="procurement"?[["id","Record ID"],["poNumber","PO number"],["vendor","Vendor"],["description","Description"],["amount","Amount"],["paymentStatus","Payment"],["status","Status"]]:
  [["id","Task ID"],["title","Task"],["assetId","Asset ID"],["taskType","Type"],["priority","Priority"],["dueDate","Due date"],["assignedTo","Assigned to"],["status","Status"]];
  return `${pageHead(cfg.title,cfg.subtitle,`${page==="stock"?`<button class="secondary" data-page="movements">View movement ledger</button>`:""}<button class="primary" data-new="${page}">＋ Add ${page==="assets"?"asset":page==="stock"?"stock item":page==="locations"?"location":page==="projects"?"project":page==="procurement"?"purchase":page==="movements"?"movement":"task"}</button>`)}
- <section class="table-panel"><div class="table-toolbar"><input class="search" id="tableSearch" placeholder="Search ${cfg.title.toLowerCase()}…"><span class="muted">${rows.length} records</span></div><div class="table-wrap"><table><thead><tr>${cols.map(c=>`<th>${c[1]}</th>`).join("")}<th>Actions</th></tr></thead><tbody id="tableBody">${rows.length?rows.map(row=>`<tr data-row="${esc(row.id)}">${cols.map(c=>`<td>${c[0]==="condition"||c[0]==="status"||c[0]==="priority"?tag(row[c[0]]):c[0]==="amount"?money(row[c[0]]):c[0].toLowerCase().includes("date")?date(row[c[0]]):esc(row[c[0]]||"—")}</td>`).join("")}<td>${page==="movements"?'<span class="tag">Ledger</span>':`<div class="row-actions"><button class="mini-btn" data-edit="${esc(row.id)}">Edit</button><button class="mini-btn" data-delete="${esc(row.id)}">Delete</button></div>`}</td></tr>`).join(""):`<tr><td colspan="${cols.length+1}"><div class="empty">No records yet. Use “Add” to create your first record.</div></td></tr>`}</tbody></table></div></section>`;
+ <section class="table-panel"><div class="table-toolbar"><input class="search" id="tableSearch" placeholder="Search ${cfg.title.toLowerCase()}…"><span class="muted">${rows.length} records</span></div><div class="table-wrap"><table><thead><tr>${cols.map(c=>`<th>${c[1]}</th>`).join("")}<th>Actions</th></tr></thead><tbody id="tableBody">${rows.length?rows.map(row=>`<tr data-row="${esc(row.id)}">${cols.map(c=>`<td>${c[0]==="condition"||c[0]==="status"||c[0]==="priority"?tag(row[c[0]]):c[0]==="amount"?money(row[c[0]]):c[0].toLowerCase().includes("date")?date(row[c[0]]):esc(row[c[0]]??"—")}</td>`).join("")}<td>${page==="movements"?'<span class="tag">Ledger</span>':`<div class="row-actions"><button class="mini-btn" data-edit="${esc(row.id)}">Edit</button><button class="mini-btn" data-delete="${esc(row.id)}">Delete</button></div>`}</td></tr>`).join(""):`<tr><td colspan="${cols.length+1}"><div class="empty">No records yet. Use “Add” to create your first record.</div></td></tr>`}</tbody></table></div></section>`;
 }
 function renderMovements(){
  const rows=state.data.movements||[];
@@ -93,21 +93,29 @@ function openDialog(page,id=null){
  state.editing={page,id};$("#dialogTitle").textContent=id?`Edit ${cfg.title.slice(0,-1)}`:`Add ${cfg.title.slice(0,-1)}`;$("#dialogEyebrow").textContent=id?`EDIT ${id}`:`NEW ${page.toUpperCase()}`;
  $("#dialogFields").innerHTML=cfg.fields.map(([key,label,type,required,options])=>{
    const value=row?.[key]??"";
+   if (page==="movements" && key==="stockId") options=(state.data.stock||[]).map(item=>item.id);
    let control=type==="select"?`<select name="${key}" ${required?"required":""}><option value="">Select…</option>${(options||[]).map(o=>`<option ${value===o?"selected":""}>${esc(o)}</option>`).join("")}</select>`:type==="textarea"?`<textarea name="${key}" rows="3">${esc(value)}</textarea>`:`<input name="${key}" type="${type}" value="${esc(value)}" ${required?"required":""} ${type==="number"?'step="any"':''}>`;
    return `<label class="field ${type==="textarea"?"full-width":""}">${label}${control}</label>`;
  }).join("");
  $("#recordDialog").showModal();
 }
 async function saveRecord(e){
- e.preventDefault();const {page,id}=state.editing||{};if(!page)return;
+ e.preventDefault();
+ const saveButton=$("#recordForm button[type=submit]");
+ const {page,id}=state.editing||{};
+ if(!page || saveButton.disabled)return;
+ saveButton.disabled=true;
  const form=new FormData($("#recordForm"));const body=Object.fromEntries(form.entries());
  for(const [k,v] of Object.entries(body)) if(v==="") body[k]="";
  for(const [k,v] of Object.entries(body)) if(["quantity","reorderLevel","unitCost","purchaseCost","purchaseDate","amount","cost"].includes(k)&&v!==""&&k!=="purchaseDate") body[k]=Number(v);
  try{
    if(id) await api(`${page}/${encodeURIComponent(id)}`,{method:"PUT",body:JSON.stringify(body)});
-   else await api(page,{method:"POST",body:JSON.stringify(body)});
-   await loadData();$("#recordDialog").close();renderPage();toast(id?"Record updated":"Record created");
- }catch(err){toast(err.message)}
+   else await api(page==="movements"?"stock-movement":page,{method:"POST",body:JSON.stringify(body)});
+   state.editing=null;
+   $("#recordDialog").close();
+   try {await loadData();renderPage()} catch {toast("Record saved. Refresh to see the latest data.");return}
+   toast(id?"Record updated":"Record created");
+ }catch(err){toast(err.message)} finally {saveButton.disabled=false}
 }
 async function deleteRecord(page,id){
  if(!confirm(`Delete ${id}? This action cannot be undone.`))return;
