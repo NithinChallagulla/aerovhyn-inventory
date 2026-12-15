@@ -105,17 +105,28 @@ async function saveRecord(e){
  const {page,id}=state.editing||{};
  if(!page || saveButton.disabled)return;
  saveButton.disabled=true;
+ saveButton.textContent="Saving…";
  const form=new FormData($("#recordForm"));const body=Object.fromEntries(form.entries());
  for(const [k,v] of Object.entries(body)) if(v==="") body[k]="";
  for(const [k,v] of Object.entries(body)) if(["quantity","reorderLevel","unitCost","purchaseCost","purchaseDate","amount","cost"].includes(k)&&v!==""&&k!=="purchaseDate") body[k]=Number(v);
  try{
-   if(id) await api(`${page}/${encodeURIComponent(id)}`,{method:"PUT",body:JSON.stringify(body)});
-   else await api(page==="movements"?"stock-movement":page,{method:"POST",body:JSON.stringify(body)});
+   const route=id?`${page}/${encodeURIComponent(id)}`:page==="movements"?"stock-movement":page;
+   const result=await api(page==="assets"?route+"?includeActivity=1":route,{method:id?"PUT":"POST",body:JSON.stringify(body)});
    state.editing=null;
    $("#recordDialog").close();
-   try {await loadData();renderPage()} catch {toast("Record saved. Refresh to see the latest data.");return}
+   if(page==="assets"){
+     const record=result.record??result;
+     const rows=state.data.assets;
+     const index=rows.findIndex(asset=>asset.id===record.id);
+     if(index<0) rows.unshift(record);
+     else rows[index]=record;
+     if(result.activity) state.data.activity=[result.activity,...state.data.activity.filter(entry=>entry.id!==result.activity.id)].slice(0,500);
+     go("assets");
+   }else{
+     try {await loadData();renderPage()} catch {toast("Record saved. Refresh to see the latest data.");return}
+   }
    toast(id?"Record updated":"Record created");
- }catch(err){toast(err.message)} finally {saveButton.disabled=false}
+ }catch(err){toast(err.message)} finally {saveButton.disabled=false;saveButton.textContent="Save record"}
 }
 async function deleteRecord(page,id){
  if(!confirm(`Delete ${id}? This action cannot be undone.`))return;

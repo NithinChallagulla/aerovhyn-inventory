@@ -97,6 +97,7 @@ async function handleRequest(event, deployed) {
       const rows=await readCollection("activity");
       rows.unshift({id:idFor("ACT",rows),at:new Date().toISOString(),username:user?.username||"system",action,entity,details});
       await writeCollection("activity",rows.slice(0,500));
+      return rows[0];
     }
 
     if (route==="login" && event.httpMethod==="POST") {
@@ -167,7 +168,8 @@ async function handleRequest(event, deployed) {
         movements.unshift({id:idFor("MOV",movements),stockId:row.id,itemName:row.name,type:"Opening Balance",quantity:Number(row.quantity),beforeQuantity:0,afterQuantity:Number(row.quantity),reference:"Initial stock registration",project:"",performedBy:current.username,notes:"Opening quantity captured when stock item was created",createdAt:new Date().toISOString()});
         await writeCollection("movements",movements);
       }
-      await addActivity(current,"CREATE",collection,row.id);
+      const activity=await addActivity(current,"CREATE",collection,row.id);
+      if (collection==="assets" && event.queryStringParameters?.includeActivity==="1") return response(201,{record:row,activity});
       return response(201,row);
     }
     if (event.httpMethod==="PUT" && id) {
@@ -176,7 +178,9 @@ async function handleRequest(event, deployed) {
       if(collection==="stock" && Object.prototype.hasOwnProperty.call(body,"quantity") && Number(body.quantity)!==Number(rows[index].quantity||0))
         return response(409,{error:"Change stock quantities through Stock movements so every change is recorded in the ledger."});
       rows[index]={...rows[index],...body,id:rows[index].id,updatedAt:new Date().toISOString()};
-      await writeCollection(collection,rows); await addActivity(current,"UPDATE",collection,rows[index].id);
+      await writeCollection(collection,rows);
+      const activity=await addActivity(current,"UPDATE",collection,rows[index].id);
+      if (collection==="assets" && event.queryStringParameters?.includeActivity==="1") return response(200,{record:rows[index],activity});
       return response(200,rows[index]);
     }
     if (event.httpMethod==="DELETE" && id) {
