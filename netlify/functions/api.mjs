@@ -4,14 +4,6 @@ import path from "node:path";
 // Netlify bundles this function; import.meta.url may be unavailable in its runtime bundle.
 // Netlify Functions run with the deployed site root as the working directory.
 const root = process.cwd();
-// Netlify Functions execute on AWS Lambda. NETLIFY is not guaranteed to be
-// present in the function runtime, so detect the Lambda runtime as well.
-const IS_NETLIFY_RUNTIME = Boolean(
-  process.env.NETLIFY ||
-  process.env.AWS_LAMBDA_FUNCTION_NAME ||
-  process.env.LAMBDA_TASK_ROOT ||
-  process.env.CONTEXT
-);
 const COOKIE = "avhyn_session";
 const SESSION_HOURS = 12;
 const COLLECTIONS = ["assets","stock","movements","projects","procurement","maintenance","locations","activity","users","settings"];
@@ -36,42 +28,44 @@ function verifySession(token) {
   if (!payload || !signature || !safeEqual(signature, sign(payload))) return null;
   try { const data=JSON.parse(Buffer.from(payload,"base64url").toString()); return data.exp>Date.now()?data:null; } catch { return null; }
 }
-async function readCollection(name) {
+function collectionFile(name) {
   if (!COLLECTIONS.includes(name)) throw new Error("Unknown collection");
-  if (IS_NETLIFY_RUNTIME) {
-    const { getStore } = await import("@netlify/blobs");
-    const store = getStore("aerovhyn-inventory-v1");
-    const value = await store.get(name, {type:"json"});
-    if (value !== null) return value;
-    const seed = await fs.readFile(path.join(root,"data",`${name}.json`),"utf8").then(JSON.parse).catch(()=>name==="settings"?{}:[]);
-    await store.setJSON(name,seed);
-    return seed;
-  }
-  const file = path.join(root,"data",`${name}.json`);
-  try { return JSON.parse(await fs.readFile(file,"utf8")); }
-  catch { const seed = name==="settings"?{}:[]; await fs.writeFile(file,JSON.stringify(seed,null,2)); return seed; }
+  return path.join(root, "data", name + ".json");
 }
-async function writeCollection(name,value) {
-  if (!COLLECTIONS.includes(name)) throw new Error("Unknown collection");
-  if (IS_NETLIFY_RUNTIME) {
-    const { getStore } = await import("@netlify/blobs");
-    const store = getStore("aerovhyn-inventory-v1");
-    await store.setJSON(name,value);
-  } else {
-    await fs.writeFile(path.join(root,"data",`${name}.json`),JSON.stringify(value,null,2)+"\n");
-  }
+
+function collections(store) {
+  return {
+    async readCollection(name) {
+      const file = collectionFile(name);
+      if (store) {
+        const value = await store.get(name, {type: "json"});
+        if (value !== null) return value;
+      }
+      const seed = JSON.parse(await fs.readFile(file, "utf8"));
+      if (store) await store.setJSON(name, seed);
+      return seed;
+    },
+    async writeCollection(name, value) {
+      const file = collectionFile(name);
+      if (store) await store.setJSON(name, value);
+      else await fs.writeFile(file, JSON.stringify(value, null, 2) + "\n");
+    }
+  };
 }
 function response(statusCode,data,extraHeaders={}) {
   return {statusCode,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"Content-Type","Access-Control-Allow-Methods":"GET,POST,PUT,DELETE,OPTIONS",...extraHeaders},body:JSON.stringify(data)};
 }
 const idFor = (prefix,items) => `${prefix}-${String(items.length+1).padStart(4,"0")}`;
 const publicUser = u => ({id:u.id,username:u.username,displayName:u.displayName,role:u.role,active:u.active});
-async function addActivity(user,action,entity,details="") {
-  const rows=await readCollection("activity");
-  rows.unshift({id:idFor("ACT",rows),at:new Date().toISOString(),username:user?.username||"system",action,entity,details});
-  await writeCollection("activity",rows.slice(0,500));
+export function handler(event) {
+  return handleRequest(event, true);
 }
-export async function handler(event) {
+
+export function localHandler(event) {
+  return handleRequest(event, false);
+}
+
+async function handleRequest(event, deployed) {
   if (event.httpMethod==="OPTIONS") return response(204,{});
   const url = new URL(event.rawUrl || `https://local.invalid${event.path||"/"}`);
   const route = (event.queryStringParameters?.route || url.searchParams.get("route") || event.path || "").replace(/^\/api\/?/,"").replace(/^\/+/,"").replace(/\/+$/,"");
@@ -80,12 +74,19 @@ export async function handler(event) {
   catch { return response(400,{error:"Invalid JSON request body"}); }
 
     try {
-    if (route==="health" && event.httpMethod==="GET") return response(200,{ok:true,service:"Aerovhyn Inventory API",storage:IS_NETLIFY_RUNTIME?"netlify-blobs":"local-json"});
+    if (route==="health" && event.httpMethod==="GET") return response(200,{ok:true,service:"Aerovhyn Inventory API",storage:deployed?"netlify-blobs":"local-json"});
 
-    // Initialize Netlify Blobs for the Lambda-compatible runtime
-    if (IS_NETLIFY_RUNTIME) {
-      const { connectLambda } = await import("@netlify/blobs");
-      await connectLambda(event);
+    let store;
+    if (deployed) {
+      const { connectLambda, getStore } = await import("@netlify/blobs");
+      connectLambda(event);
+      store = getStore("aerovhyn-inventory-v1");
+    }
+    const {readCollection, writeCollection} = collections(store);
+    async function addActivity(user,action,entity,details="") {
+      const rows=await readCollection("activity");
+      rows.unshift({id:idFor("ACT",rows),at:new Date().toISOString(),username:user?.username||"system",action,entity,details});
+      await writeCollection("activity",rows.slice(0,500));
     }
 
     if (route==="login" && event.httpMethod==="POST") {
@@ -94,11 +95,11 @@ export async function handler(event) {
       if (!user || !safeEqual(user.password,String(body.password||""))) return response(401,{error:"Invalid username or password"});
       const token=issueSession(user);
       await addActivity(user,"LOGIN","Session","User signed in");
-      const secure = IS_NETLIFY_RUNTIME ? "; Secure" : "";
+      const secure = deployed ? "; Secure" : "";
       return response(200,{ok:true,user:publicUser(user)},{ "Set-Cookie":`${COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly${secure}; SameSite=Lax; Max-Age=${SESSION_HOURS*3600}` });
     }
     if (route==="logout" && event.httpMethod==="POST") {
-      const secure = IS_NETLIFY_RUNTIME ? "; Secure" : "";
+      const secure = deployed ? "; Secure" : "";
       return response(200,{ok:true},{ "Set-Cookie":`${COOKIE}=; Path=/; HttpOnly${secure}; SameSite=Lax; Max-Age=0` });
     }
     const cookies=parseCookies(event.headers?.cookie||event.headers?.Cookie||"");

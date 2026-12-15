@@ -2,7 +2,7 @@ import http from "node:http";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { handler } from "./netlify/functions/api.mjs";
+import { localHandler } from "./netlify/functions/api.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(__dirname, "public");
@@ -28,7 +28,7 @@ const server = http.createServer(async (req, res) => {
         queryStringParameters: Object.fromEntries(url.searchParams.entries()),
         isBase64Encoded: false
       };
-      const result = await handler(event, {});
+      const result = await localHandler(event);
       res.writeHead(result.statusCode || 200, result.headers || {});
       res.end(result.body || "");
       return;
