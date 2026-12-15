@@ -73,16 +73,19 @@ async function handleRequest(event, deployed) {
   try { if(event.body) body=JSON.parse(event.isBase64Encoded?Buffer.from(event.body,"base64").toString():event.body); }
   catch { return response(400,{error:"Invalid JSON request body"}); }
 
-    try {
-    if (route==="health" && event.httpMethod==="GET") return response(200,{ok:true,service:"Aerovhyn Inventory API",storage:deployed?"netlify-blobs":"local-json"});
-
+  try {
     let store;
     if (deployed) {
       const { connectLambda, getStore } = await import("@netlify/blobs");
       connectLambda(event);
-      store = getStore("aerovhyn-inventory-v1");
+      store = getStore({name: "aerovhyn-inventory-v1", consistency: "strong"});
     }
     const {readCollection, writeCollection} = collections(store);
+    if (route==="health" && event.httpMethod==="GET") {
+      if (store) await store.getMetadata("settings");
+      else await fs.access(collectionFile("settings"));
+      return response(200,{ok:true,service:"Aerovhyn Inventory API",storage:deployed?"netlify-blobs":"local-json"});
+    }
     async function addActivity(user,action,entity,details="") {
       const rows=await readCollection("activity");
       rows.unshift({id:idFor("ACT",rows),at:new Date().toISOString(),username:user?.username||"system",action,entity,details});
