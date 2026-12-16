@@ -223,8 +223,8 @@ async function handleRequest(event, deployed) {
       if(user.mustChangePassword){
         if(!body.newPassword)return response(200,{mustChangePassword:true});
         const next=body.newPassword;
-        if(typeof next!=="string" || next.trim().length<12 || next.length>128 || next===password){
-          return response(400,{error:"Choose a different password with 12 to 128 characters."});
+        if(typeof next!=="string" || next.trim().length<6 || next.length>128 || next===password){
+          return response(400,{error:"Choose a different password with 6 to 128 characters."});
         }
         user.passwordHash=passwordHash(next);
         user.mustChangePassword=false;
