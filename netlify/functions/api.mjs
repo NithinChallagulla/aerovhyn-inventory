@@ -144,7 +144,7 @@ async function logChange(store,user,action,entity,details,changes=[],apply){
   return event;
 }
 
-async function auditPage(store,readCollection,before="",limit=25){
+async function auditPage(store,readCollection,before="",limit=25,knownVersion){
   const files=store
     ? (await store.list({prefix:auditPrefix})).blobs.map(blob=>blob.key.slice(auditPrefix.length))
     : await fs.readdir(auditDirectory).catch(error=>{
@@ -157,6 +157,8 @@ async function auditPage(store,readCollection,before="",limit=25){
   legacy.forEach((row,index)=>items.push({row,key:String(Date.parse(row.at)||0).padStart(13,"0")+"-legacy-"+index}));
   const sorted=items.filter(item=>!before || item.key<before).sort((a,b)=>a.key<b.key?1:-1);
   const page=sorted.slice(0,limit);
+  const version=crypto.createHash("sha256").update(JSON.stringify(page.map(item=>[item.key,keys.has(item.key+".done")]))).digest("hex");
+  if(version===knownVersion)return {version};
   const rows=await Promise.all(page.map(async item=>{
     if(item.row)return item.row;
     const event=store ? await store.get(auditPrefix+item.file,{type:"json"})
@@ -164,7 +166,7 @@ async function auditPage(store,readCollection,before="",limit=25){
     if(!event)return null;
     return {...event,unconfirmed:event.requiresReceipt && !keys.has(item.key+".done")};
   }));
-  return {rows:rows.filter(Boolean),next:sorted.length>limit?page.at(-1).key:null};
+  return {version,rows:rows.filter(Boolean),next:sorted.length>limit?page.at(-1).key:null};
 }
 
 function response(statusCode,data,extraHeaders={}) {
@@ -251,14 +253,28 @@ async function handleRequest(event, deployed) {
       const before=event.queryStringParameters?.before||url.searchParams.get("before")||"";
       return response(200,await auditPage(store,readCollection,before));
     }
-    if (route==="bootstrap" && event.httpMethod==="GET") {
-      const names=["assets","stock","movements","projects","procurement","maintenance","locations","settings"];
-      const data={}; for(const name of names) data[name]=await readCollection(name);
-      const history=await auditPage(store,readCollection,"",7);
-      data.activity=history.rows;
-      data.activityNext=history.next;
-      data.users=current.role==="admin"?users.map(publicUser):[];
-      return response(200,data);
+    if ((route==="bootstrap" || route.startsWith("sync/")) && event.httpMethod==="GET") {
+      const page=route==="bootstrap"?"all":route.slice(5);
+      const registers=["assets","stock","movements","projects","procurement","maintenance","locations"];
+      let names=[];
+      if(page==="all")names=[...registers,"settings"];
+      else if(page==="dashboard")names=["assets","stock","maintenance"];
+      else if(page==="movements")names=["movements","stock"];
+      else if(registers.includes(page))names=[page];
+      else if(page!=="users" && page!=="activity")return response(404,{error:"Unknown page"});
+      const data={};
+      await Promise.all(names.map(async name=>{data[name]=await readCollection(name)}));
+      if(["all","dashboard","activity"].includes(page)){
+        const version=event.queryStringParameters?.version || url.searchParams.get("version");
+        const history=await auditPage(store,readCollection,"",page==="activity"?25:7,version);
+        if(history.rows){
+          data.activity=history.rows;
+          data.activityNext=history.next;
+          data.activityVersion=history.version;
+        }
+      }
+      if(page==="all" || page==="users")data.users=current.role==="admin"?users.map(publicUser):[];
+      return response(200,page==="all"?data:{user:publicUser(current),data});
     }
     if (route==="stock-movement" && event.httpMethod==="POST") {
       const stockRows=await readCollection("stock");

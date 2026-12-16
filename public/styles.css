@@ -11,3 +11,13 @@
 .activity-row summary{cursor:pointer;color:#ff791a}
 .activity-row ul{padding-left:18px;line-height:1.7}
 #olderActivity{margin-top:16px}
+
+#logoutBtn{padding:9px 14px;color:#ff862f;border-color:#86471d;font-size:14px}
+#logoutBtn:hover{background:#392419}
+@media(max-width:560px){
+ .topbar>div:first-of-type{min-width:0;flex:1}
+ .topbar .crumb,.topbar .status-dot{display:none}
+ .topbar h2{margin:0;font-size:16px;line-height:1.2}
+ .top-actions{gap:5px}
+ #logoutBtn{padding:9px;font-size:13px}
+}

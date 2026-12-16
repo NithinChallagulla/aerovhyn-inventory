@@ -20,7 +20,7 @@ const titles={dashboard:"Overview",assets:"Fixed assets",stock:"Consumable stock
 async function api(route,options={}) {
   const res=await fetch(`/api/${route}`,{credentials:"same-origin",headers:{"Content-Type":"application/json",...(options.headers||{})},...options});
   const data=await res.json().catch(()=>({error:"Unexpected server response"}));
-  if(!res.ok) throw new Error(data.error||`Request failed (${res.status})`);
+  if(!res.ok) throw Object.assign(new Error(data.error||`Request failed (${res.status})`),{status:res.status});
   return data;
 }
 function toast(message){const el=$("#toast");el.textContent=message;el.classList.add("show");clearTimeout(state.toastTimer);state.toastTimer=setTimeout(()=>el.classList.remove("show"),2800)}
@@ -78,7 +78,7 @@ function showApp(){
  $("#loginView").classList.add("hidden");$("#appView").classList.remove("hidden");renderPage()}
 function showLogin(){$("#appView").classList.add("hidden");$("#loginView").classList.remove("hidden")}
 const recentAssetChanges = new Map();
-let assetPollRunning = false;
+let activeRefresh=null;
 let pendingAsset = null;
 
 function mergeAssetChanges(rows) {
@@ -98,36 +98,114 @@ function mergeAssetChanges(rows) {
 }
 
 async function loadData(){
+ const user=state.user;
  const data=await api("bootstrap");
+ if(state.user!==user)return;
  data.assets=mergeAssetChanges(data.assets);
  state.data=data;
 }
 
-async function refreshAssets(){
- const user=state.user;
- if(assetPollRunning || !user || document.hidden || state.page!=="assets" || $("#recordDialog").open)return;
- assetPollRunning=true;
- try{
-   const rows=await api("assets");
-   if(state.user!==user || state.page!=="assets" || $("#recordDialog").open)return;
-   const merged=mergeAssetChanges(rows);
-   if(JSON.stringify(merged)===JSON.stringify(state.data.assets))return;
-   state.data.assets=merged;
-   const search=$("#tableSearch");
-   const value=search?.value||"";
-   const focused=document.activeElement===search;
-   const cursor=search?.selectionStart;
-   renderPage();
-   const next=$("#tableSearch");
-   next.value=value;
+function redrawPage(){
+ const search=$("#tableSearch");
+ const wrap=$(".table-wrap");
+ const left=wrap?.scrollLeft||0;
+ const top=window.scrollY;
+ const focused=search && document.activeElement===search;
+ const expanded=[...document.querySelectorAll("details[open]")].map(item=>item.dataset.event);
+ renderPage();
+ const next=$("#tableSearch");
+ if(search && next){
+   next.value=search.value;
    next.dispatchEvent(new Event("input",{bubbles:true}));
-   if(focused){next.focus();next.setSelectionRange(cursor,cursor)}
- }catch{/* Keep the last loaded rows and retry on the next tick. */}
- finally{assetPollRunning=false}
+   if(focused){
+     next.focus({preventScroll:true});
+     next.setSelectionRange(search.selectionStart,search.selectionEnd);
+   }
+ }
+ if(wrap && $(".table-wrap"))$(".table-wrap").scrollLeft=left;
+ document.querySelectorAll("details").forEach(item=>{item.open=expanded.includes(item.dataset.event)});
+ window.scrollTo(0,top);
 }
-setInterval(refreshAssets,2000);
-async function logout(){try{await api("logout",{method:"POST",body:"{}"})}catch{}state.user=null;pendingAsset=null;recentAssetChanges.clear();showLogin()}
-function go(page){state.page=page;$("#sidebar").classList.remove("open");document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.page===page));renderPage();if(page==="activity")loadActivity()}
+
+function clearSession(){
+ activeRefresh?.abort();
+ state.user=null;
+ state.data={};
+ state.editing=null;
+ pendingAsset=null;
+ recentAssetChanges.clear();
+ $("#recordDialog").close();
+ $("#pageContent").replaceChildren();
+ $("#sidebar").classList.remove("open");
+ state.page="dashboard";
+ document.querySelectorAll(".nav-item").forEach(button=>button.classList.toggle("active",button.dataset.page==="dashboard"));
+ showLogin();
+}
+
+async function refreshPage(manual=false){
+ const {user,page,data}=state;
+ if(!user || pendingAsset || document.hidden || $("#appView").classList.contains("hidden"))return;
+ if(activeRefresh && !manual)return;
+ activeRefresh?.abort();
+ const controller=new AbortController();
+ activeRefresh=controller;
+ const timeout=setTimeout(()=>controller.abort(),12000);
+ try{
+   const version=!manual && data.activityVersion && ["activity","dashboard"].includes(page)
+     ? "?version="+encodeURIComponent(data.activityVersion):"";
+   const result=await api("sync/"+page+version,{signal:controller.signal});
+   if(controller.signal.aborted || state.user!==user || state.page!==page || state.data!==data)return;
+   if(result.user.id!==user.id || result.user.role!==user.role){clearSession();return}
+   const updates=result.data;
+   if(updates.assets)updates.assets=mergeAssetChanges(updates.assets);
+   if(page==="activity" && updates.activity && data.activity.length>=25){
+     const last=updates.activity.at(-1);
+     const overlap=data.activity.findIndex(row=>row.id===last?.id);
+     if(overlap>=0){
+       updates.activity.push(...data.activity.slice(overlap+1));
+       updates.activityNext=data.activityNext;
+     }
+   }
+   const changed=Object.keys(updates).some(key=>JSON.stringify(data[key])!==JSON.stringify(updates[key]));
+   if(changed){
+     Object.assign(data,updates);
+     redrawPage();
+   }
+   if(manual)toast("Data refreshed");
+ }catch(error){
+   if(error.status===401 && state.user===user)clearSession();
+   else if(manual)toast(error.message);
+ }finally{
+   clearTimeout(timeout);
+   if(activeRefresh===controller)activeRefresh=null;
+ }
+}
+setInterval(()=>refreshPage(),2000);
+document.addEventListener("visibilitychange",()=>{
+ if(document.hidden)activeRefresh?.abort();
+ else refreshPage();
+});
+const sessions=typeof BroadcastChannel==="function"?new BroadcastChannel("avhyn-session"):null;
+if(sessions)sessions.onmessage=event=>{if(event.data==="logout")clearSession()};
+async function logout(){
+ const button=$("#logoutBtn");
+ button.disabled=true;
+ try{
+   await api("logout",{method:"POST",body:"{}"});
+   clearSession();
+   sessions?.postMessage("logout");
+ }catch(error){toast("Logout failed. Please try again.")}
+ finally{button.disabled=false}
+}
+function go(page){
+ activeRefresh?.abort();
+ activeRefresh=null;
+ state.page=page;
+ $("#sidebar").classList.remove("open");
+ document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.page===page));
+ renderPage();
+ refreshPage();
+}
 function pageHead(title,subtitle,button=""){return `<div class="page-head"><div><h3>${title}</h3><p>${subtitle}</p></div><div class="head-actions">${button}</div></div>`}
 function stat(label,value,note,icon){return `<div class="stat-card"><div class="stat-top"><span>${label}</span><span class="stat-icon">${icon}</span></div><div class="stat-value">${value}</div><div class="stat-note">${note}</div></div>`}
 function renderDashboard(){
@@ -185,7 +263,7 @@ function renderActivity(){
    return `<div class="activity-row"><i class="activity-bullet"></i><div>
      <b>${esc(entry.username)} · ${esc(entry.action)} · ${esc(entry.entity)}${status}</b>
      <small>${esc(entry.details)} · ${esc(new Date(entry.at).toLocaleString("en-IN"))}</small>
-     ${fields?`<details><summary>View changes</summary><ul>${fields}</ul></details>`:""}
+     ${fields?`<details data-event="${esc(entry.id)}"><summary>View changes</summary><ul>${fields}</ul></details>`:""}
    </div></div>`;
  }).join("");
  const older=state.data.activityNext?'<button class="secondary" id="olderActivity">Load older activity</button>':"";
@@ -198,9 +276,10 @@ async function loadActivity(before=""){
  try{
    const result=await api("activity"+(before?"?before="+encodeURIComponent(before):""));
    if(state.data!==data || state.page!=="activity")return;
-   data.activity=before?[...data.activity,...result.rows]:result.rows;
+   if(before!==data.activityNext)return;
+   data.activity.push(...result.rows);
    data.activityNext=result.next;
-   renderPage();
+   redrawPage();
  }catch(error){toast(error.message)}
 }
 function renderUsers(){
@@ -290,7 +369,7 @@ $("#recordForm").addEventListener("submit",saveRecord);
 $("#closeDialog").addEventListener("click",()=>$("#recordDialog").close());
 $("#cancelDialog").addEventListener("click",()=>$("#recordDialog").close());
 $("#logoutBtn").addEventListener("click",logout);
-$("#refreshBtn").addEventListener("click",async()=>{try{await loadData();renderPage();toast("Data refreshed")}catch(e){toast(e.message)}});
+$("#refreshBtn").addEventListener("click",()=>refreshPage(true));
 $("#menuBtn").addEventListener("click",()=>$("#sidebar").classList.toggle("open"));
 document.addEventListener("input",e=>{
  if(e.target.id==="tableSearch"){const q=e.target.value.toLowerCase();document.querySelectorAll("#tableBody tr[data-row]").forEach(tr=>tr.hidden=!tr.textContent.toLowerCase().includes(q))}
