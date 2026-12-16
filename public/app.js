@@ -29,8 +29,53 @@ function money(v){return "₹"+Number(v||0).toLocaleString("en-IN",{maximumFract
 function date(v){if(!v)return "—";const d=new Date(v);return isNaN(d)?"—":d.toLocaleDateString("en-IN")}
 function tag(value){const s=String(value||"—");const cls=/completed|paid|good|received|active/i.test(s)?"good":/overdue|critical|damaged|cancelled|retired/i.test(s)?"bad":/pending|high|in progress|needs repair|on hold/i.test(s)?"warn":"";return `<span class="tag ${cls}">${esc(s)}</span>`}
 function setUser(user){state.user=user;$("#userName").textContent=user.displayName||user.username;$("#userRole").textContent=user.role;$("#userAvatar").textContent=(user.displayName||user.username).slice(0,1).toUpperCase()}
-async function login(e){e.preventDefault();$("#loginError").textContent="";const btn=$("#loginForm button");btn.disabled=true;btn.textContent="Signing in…";try{const result=await api("login",{method:"POST",body:JSON.stringify({username:$("#username").value,password:$("#password").value})});setUser(result.user);await loadData();showApp();toast("Welcome to Aerovhyn Inventory")}catch(err){$("#loginError").textContent=err.message}finally{btn.disabled=false;btn.innerHTML='Sign in <span>→</span>'}}
-function showApp(){$("#loginView").classList.add("hidden");$("#appView").classList.remove("hidden");renderPage()}
+function firstLogin(enabled){
+ $("#firstLogin").classList.toggle("hidden",!enabled);
+ for(const field of [$("#newPassword"),$("#confirmPassword")]){
+   field.disabled=!enabled;
+   field.required=enabled;
+   field.value="";
+ }
+ $("#loginForm button").textContent=enabled?"Set password and sign in":"Sign in →";
+}
+for(const field of [$("#username"),$("#password")]){
+ field.addEventListener("input",()=>firstLogin(false));
+}
+async function login(e){
+ e.preventDefault();
+ const button=$("#loginForm button");
+ const error=$("#loginError");
+ error.textContent="";
+ const body={username:$("#username").value,password:$("#password").value};
+ if(!$("#newPassword").disabled){
+   body.newPassword=$("#newPassword").value;
+   if(body.newPassword!==$("#confirmPassword").value){
+     error.textContent="The new passwords do not match.";
+     return;
+   }
+ }
+ button.disabled=true;
+ try{
+   const result=await api("login",{method:"POST",body:JSON.stringify(body)});
+   if(result.mustChangePassword){
+     firstLogin(true);
+     $("#newPassword").focus();
+     return;
+   }
+   $("#loginForm").reset();
+   firstLogin(false);
+   setUser(result.user);
+   await loadData();
+   showApp();
+   toast("Welcome to Aerovhyn Inventory");
+ }catch(err){error.textContent=err.message}
+ finally{button.disabled=false}
+}
+function showApp(){
+ const admin=state.user.role==="admin";
+ $('.nav-item[data-page="users"]').classList.toggle("hidden",!admin);
+ if(!admin && state.page==="users")state.page="dashboard";
+ $("#loginView").classList.add("hidden");$("#appView").classList.remove("hidden");renderPage()}
 function showLogin(){$("#appView").classList.add("hidden");$("#loginView").classList.remove("hidden")}
 const recentAssetChanges = new Map();
 let assetPollRunning = false;
@@ -132,7 +177,7 @@ function renderActivity(){
 }
 function renderUsers(){
  const users=state.data.users||[];
- return `${pageHead("User access","Initial accounts are managed from data/users.json during local development. User administration UI will be enabled after role policy is finalized.")}<section class="table-panel"><div class="table-wrap"><table><thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Status</th></tr></thead><tbody>${users.map(u=>`<tr><td>${esc(u.username)}</td><td>${esc(u.displayName)}</td><td>${tag(u.role)}</td><td>${tag(u.active?"Active":"Inactive")}</td></tr>`).join("")}</tbody></table></div></section>`;
+ return `${pageHead("User access","Employees choose their own password at first sign-in.")}<section class="table-panel"><div class="table-wrap"><table><thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Status</th></tr></thead><tbody>${users.map(u=>`<tr><td>${esc(u.username)}</td><td>${esc(u.displayName)}</td><td>${tag(u.role)}</td><td>${tag(u.active?"Active":"Inactive")}</td></tr>`).join("")}</tbody></table></div></section>`;
 }
 function renderPage(){
  $("#pageTitle").textContent=titles[state.page]||"Overview";$("#pageCrumb").textContent=titles[state.page]||"Overview";

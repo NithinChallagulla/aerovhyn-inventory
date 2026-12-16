@@ -24,20 +24,9 @@ npm run dev
 
 The local API reads and writes JSON files in `/data`. Your local data is therefore inspectable and can be backed up as ordinary files.
 
-## 3. Initial local accounts
+## 3. Accounts
 
-| Username | Password | Role |
-|---|---|---|
-| admin | Avhyn@Admin2026 | admin |
-| team | Avhyn@Team2026 | staff |
-| store | Avhyn@Store2026 | manager |
-| engineering | Avhyn@Eng2026 | staff |
-| procurement | Avhyn@Proc2026 | manager |
-| technician | Avhyn@Tech2026 | staff |
-| projectlead | Avhyn@Project2026 | manager |
-| auditor | Avhyn@Audit2026 | viewer |
-
-These are bootstrap credentials for local development only. Change them before any production use. Passwords are currently stored as plain text in `data/users.json` for local ease; this is NOT suitable for production. Before deployment, migrate passwords to secure hashes and move all secrets out of the repository.
+The admin manages access. Employees sign in with an individual temporary password and choose a personal password before entering inventory. The bundled roster contains salted scrypt hashes. Local runtime accounts are stored in .local-users.json. Production uses the users blob and preserves the existing admin during migration.
 
 ## 4. Data files
 

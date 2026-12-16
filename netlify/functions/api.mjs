@@ -12,20 +12,71 @@ const safeEqual = (a,b) => {
   return aa.length === bb.length && crypto.timingSafeEqual(aa,bb);
 };
 const b64 = value => Buffer.from(value).toString("base64url");
-const sign = value => crypto.createHmac("sha256", process.env.AUTH_SECRET || "local-development-only-change-before-deploy").update(value).digest("base64url");
+const sign = (value,key) => crypto.createHmac("sha256",key).update(value).digest("base64url");
+function passwordHash(password, salt=crypto.randomBytes(16).toString("hex")) {
+  return salt + ":" + crypto.scryptSync(password,salt,64).toString("hex");
+}
+
+const localUsers = path.join(root, ".local-users.json");
+async function readAccounts(store) {
+  if (store) return store.getWithMetadata("users",{type:"json"});
+  try {
+    const text=await fs.readFile(localUsers,"utf8");
+    return {data:JSON.parse(text),etag:text};
+  } catch(error) {
+    if(error.code!=="ENOENT") throw error;
+    return null;
+  }
+}
+
+let localWrite=Promise.resolve();
+async function saveAccounts(store, previous, users) {
+  if(store) {
+    const condition=previous ? {onlyIfMatch:previous.etag} : {onlyIfNew:true};
+    const result=await store.setJSON("users",users,condition);
+    return result.modified;
+  }
+  const write=localWrite.then(async()=>{
+    if((await readAccounts(null))?.etag!==previous?.etag)return false;
+    await fs.writeFile(localUsers+".tmp",JSON.stringify(users),{mode:0o600});
+    await fs.rename(localUsers+".tmp",localUsers);
+    return true;
+  });
+  localWrite=write.catch(()=>{});
+  return write;
+}
+
+async function accounts(store) {
+  const previous=await readAccounts(store);
+  if(previous?.data[0]?.rosterVersion===1)return previous;
+  const seed=JSON.parse(await fs.readFile(collectionFile("users"),"utf8"));
+  const admin=(previous?.data ?? seed).find(user=>user.username==="admin");
+  if(!admin)throw new Error("Existing admin is missing");
+  if(typeof admin.password==="string"){
+    admin.passwordHash=passwordHash(admin.password);
+    delete admin.password;
+  }
+  admin.rosterVersion=1;
+  admin.sessionKey=crypto.randomBytes(32).toString("hex");
+  const users=[admin,...seed.filter(user=>user.role==="employee")];
+  if(await saveAccounts(store,previous,users))return {data:users};
+  const latest=await readAccounts(store);
+  if(latest?.data[0]?.rosterVersion!==1)throw new Error("Account update pending");
+  return latest;
+}
 function parseCookies(header="") {
   return Object.fromEntries(header.split(";").map(x=>x.trim()).filter(Boolean).map(x=>{
     const i=x.indexOf("="); return [x.slice(0,i), decodeURIComponent(x.slice(i+1))];
   }));
 }
-function issueSession(user) {
+function issueSession(user,key) {
   const payload = b64(JSON.stringify({sub:user.id,username:user.username,role:user.role,exp:Date.now()+SESSION_HOURS*3600000}));
-  return `${payload}.${sign(payload)}`;
+  return `${payload}.${sign(payload,key)}`;
 }
-function verifySession(token) {
+function verifySession(token,key) {
   if (!token) return null;
   const [payload, signature] = token.split(".");
-  if (!payload || !signature || !safeEqual(signature, sign(payload))) return null;
+  if (!payload || !signature || !safeEqual(signature, sign(payload,key))) return null;
   try { const data=JSON.parse(Buffer.from(payload,"base64url").toString()); return data.exp>Date.now()?data:null; } catch { return null; }
 }
 function collectionFile(name) {
@@ -100,11 +151,29 @@ async function handleRequest(event, deployed) {
       return rows[0];
     }
 
+    const roster=await accounts(store);
+    const users=roster.data;
+    const key=users[0].sessionKey;
     if (route==="login" && event.httpMethod==="POST") {
-      const users=await readCollection("users");
       const user=users.find(u=>u.username.toLowerCase()===String(body.username||"").trim().toLowerCase() && u.active!==false);
-      if (!user || !safeEqual(user.password,String(body.password||""))) return response(401,{error:"Invalid username or password"});
-      const token=issueSession(user);
+      const password=body.password;
+      if (!user || typeof password!=="string" || password.length>512 ||
+          !safeEqual(user.passwordHash,passwordHash(password,user.passwordHash.split(":")[0]))) {
+        return response(401,{error:"Invalid username or password"});
+      }
+      if(user.mustChangePassword){
+        if(!body.newPassword)return response(200,{mustChangePassword:true});
+        const next=body.newPassword;
+        if(typeof next!=="string" || next.trim().length<12 || next.length>128 || next===password){
+          return response(400,{error:"Choose a different password with 12 to 128 characters."});
+        }
+        user.passwordHash=passwordHash(next);
+        user.mustChangePassword=false;
+        if(!roster.etag || !await saveAccounts(store,roster,users)){
+          return response(409,{error:"Accounts changed. Please sign in again."});
+        }
+      }
+      const token=issueSession(user,key);
       await addActivity(user,"LOGIN","Session","User signed in");
       const secure = deployed ? "; Secure" : "";
       return response(200,{ok:true,user:publicUser(user)},{ "Set-Cookie":`${COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly${secure}; SameSite=Lax; Max-Age=${SESSION_HOURS*3600}` });
@@ -114,16 +183,15 @@ async function handleRequest(event, deployed) {
       return response(200,{ok:true},{ "Set-Cookie":`${COOKIE}=; Path=/; HttpOnly${secure}; SameSite=Lax; Max-Age=0` });
     }
     const cookies=parseCookies(event.headers?.cookie||event.headers?.Cookie||"");
-    const session=verifySession(cookies[COOKIE]);
+    const session=verifySession(cookies[COOKIE],key);
     if (!session) return response(401,{error:"Authentication required. Please sign in again."});
-    const users=await readCollection("users");
-    const current=users.find(u=>u.id===session.sub && u.active!==false);
+    const current=users.find(u=>u.id===session.sub && u.username===session.username && !u.mustChangePassword && u.active!==false);
     if (!current) return response(401,{error:"Account is inactive or no longer exists"});
     if (route==="me" && event.httpMethod==="GET") return response(200,{user:publicUser(current)});
     if (route==="bootstrap" && event.httpMethod==="GET") {
       const names=["assets","stock","movements","projects","procurement","maintenance","locations","activity","settings"];
       const data={}; for(const name of names) data[name]=await readCollection(name);
-      data.users=users.map(publicUser);
+      data.users=current.role==="admin"?users.map(publicUser):[];
       return response(200,data);
     }
     if (route==="stock-movement" && event.httpMethod==="POST") {

@@ -18,6 +18,11 @@
         <form id="loginForm">
           <label>Username<input id="username" autocomplete="username" required placeholder="Enter username"></label>
           <label>Password<input id="password" type="password" autocomplete="current-password" required placeholder="Enter password"></label>
+          <div id="firstLogin" class="hidden">
+            <p class="muted">Choose a personal password of 12–128 characters to finish signing in.</p>
+            <label>New password<input id="newPassword" type="password" autocomplete="new-password" minlength="12" maxlength="128" disabled></label>
+            <label>Confirm new password<input id="confirmPassword" type="password" autocomplete="new-password" disabled></label>
+          </div>
           <button class="primary full" type="submit">Sign in <span>→</span></button>
           <p class="form-error" id="loginError"></p>
         </form>
