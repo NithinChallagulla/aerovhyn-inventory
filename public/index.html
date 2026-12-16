@@ -3,14 +3,16 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#102942">
+  <meta name="theme-color" content="#e5e2d9">
   <title>Aerovhyn | Asset & Inventory Control</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <div id="app">
     <section class="login-shell" id="loginView">
-      <div class="login-card">
+      <div class="login-layout">
+        <img class="login-art" src="/workshop.png" width="1536" height="1024" alt="">
+        <div class="login-card">
         <img class="brand-logo" src="/aerovhyn.png" alt="Aerovhyn" width="639" height="549">
         <h1>Asset &amp; Inventory Control</h1>
         <form id="loginForm">
@@ -20,6 +22,7 @@
           <p class="form-error" id="loginError"></p>
         </form>
         <div class="login-foot">Administrator access only</div>
+        </div>
       </div>
     </section>
     <section class="app-shell hidden" id="appView">

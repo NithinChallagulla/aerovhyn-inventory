@@ -186,11 +186,26 @@ function glyph(name){
  return `<svg class="glyph" aria-hidden="true"><use href="/icons.svg#${name}"></use></svg>`;
 }
 
-function inventoryCharts(assets,stock){
+function inventoryValue(assets,stock){
  const fixed=assets.reduce((total,row)=>total+Number(row.purchaseCost||0),0);
  const supplies=stock.reduce((total,row)=>total+Number(row.quantity||0)*Number(row.unitCost||0),0);
  const total=fixed+supplies;
  const share=total>0 && fixed>=0 && supplies>=0 ? fixed/total*100 : null;
+ return `<section class="valuation">
+     <div class="valuation-copy">
+       <h3>Inventory value</h3>
+       <div class="total-value">${money(total)}</div>
+       <div class="value-line">Fixed assets <b>${money(fixed)}</b></div>
+       <div class="value-line">Consumables <b>${money(supplies)}</b></div>
+     </div>
+     <div class="ring ${share===null?"empty-ring":""}" style="--share:${share||0}%" aria-hidden="true">
+       <div>${share===null?glyph("chart-pie"):`<strong>${Math.round(share)}%</strong><small>Fixed assets</small>`}</div>
+     </div>
+     <img src="/workshop.png" class="workshop" alt="" width="1536" height="1024">
+   </section>`;
+}
+
+function categoryChart(assets){
  const counts=new Map();
  for(const row of assets){
    const category=row.category||"Uncategorized";
@@ -202,23 +217,10 @@ function inventoryCharts(assets,stock){
      <span>${esc(name)}</span><span class="track"><i style="width:${count/assets.length*100}%"></i></span>
      <strong>${count}</strong>
    </div>`).join("");
- return `<div class="insights">
-   <section class="valuation">
-     <div class="valuation-copy">
-       <h3>Inventory value</h3>
-       <div class="total-value">${money(total)}</div>
-       <div class="value-line">Fixed assets <b>${money(fixed)}</b></div>
-       <div class="value-line">Consumables <b>${money(supplies)}</b></div>
-     </div>
-     <div class="ring ${share===null?"empty-ring":""}" style="--share:${share||0}%" aria-hidden="true">
-       <div>${share===null?glyph("chart-pie"):`<strong>${Math.round(share)}%</strong><small>Fixed assets</small>`}</div>
-     </div>
-   </section>
-   <section class="panel categories">
+ return `<section class="panel categories">
      <div class="panel-head"><h3>Assets by category</h3><button class="jump" data-page="assets">View assets ${glyph("arrow-up-right")}</button></div>
      ${bars||`<div class="no-assets">${glyph("package")}<span>Register an asset to see its category here.</span></div>`}
-   </section>
- </div>`;
+   </section>`;
 }
 
 function stat(label,value,note,icon){return `<div class="stat-card"><div class="stat-top"><span>${label}</span><span class="stat-icon">${glyph(icon)}</span></div><div class="stat-value">${value}</div><div class="stat-note">${note}</div></div>`}
@@ -227,10 +229,10 @@ function renderDashboard(){
  const low=stock.filter(x=>Number(x.quantity||0)<=Number(x.reorderLevel||0)).length;
  const open=maintenance.filter(x=>!["Completed","Cancelled"].includes(x.status)).length;
  const activity=(state.data.activity||[]).slice(0,7);
- return `${inventoryCharts(assets,stock)}
+ return `${inventoryValue(assets,stock)}
  <div class="stats-grid">${stat("Registered assets",assets.length,"Individually tracked property","package")}${stat("Stock line items",stock.length,"Consumable inventory records","layers")}${stat("Low-stock alerts",low,low?"Items at or below reorder level":"No items below reorder level","triangle-alert")}${stat("Open maintenance",open,"Tasks requiring attention","wrench")}</div>
- <div class="dashboard-grid"><section class="panel"><div class="panel-head"><h3>Quick actions</h3></div><div class="quick-grid"><button class="quick-link" data-new="assets">${glyph("plus")}<b>Register an asset</b><small>Add a laptop, drone, tool or equipment</small></button><button class="quick-link" data-new="stock">${glyph("plus")}<b>Add stock item</b><small>Create a new SKU and opening quantity</small></button><button class="quick-link" data-new="maintenance">${glyph("plus")}<b>Schedule maintenance</b><small>Create a service or inspection task</small></button><button class="quick-link" data-new="procurement">${glyph("plus")}<b>Record purchase</b><small>Register PO, vendor and invoice details</small></button></div></section>
- <section class="panel"><div class="panel-head"><h3>Recent activity</h3><button class="jump" data-page="activity">View log ${glyph("arrow-up-right")}</button></div><div class="activity-list">${activity.length?activity.map(a=>`<div class="activity-row"><i class="activity-bullet"></i><div><b>${esc(a.action)} · ${esc(a.entity)}${a.unconfirmed?" · Completion unconfirmed":""}</b><small>${esc(a.username)} · ${date(a.at)} ${esc(a.details||"")}</small></div></div>`).join(""):`<div class="empty">No activity recorded yet.</div>`}</div></section></div>`;
+ <div class="dashboard-grid">${categoryChart(assets)}<section class="panel"><div class="panel-head"><h3>Quick actions</h3></div><div class="quick-grid"><button class="quick-link" data-new="assets">${glyph("package")}<b>Register an asset</b><small>Add a laptop, drone, tool or equipment</small></button><button class="quick-link" data-new="stock">${glyph("layers")}<b>Add stock item</b><small>Create a new SKU and opening quantity</small></button><button class="quick-link" data-new="maintenance">${glyph("wrench")}<b>Schedule maintenance</b><small>Create a service or inspection task</small></button><button class="quick-link" data-new="procurement">${glyph("shopping-cart")}<b>Record purchase</b><small>Register PO, vendor and invoice details</small></button></div></section>
+ <section class="panel recent"><div class="panel-head"><h3>Recent activity</h3><button class="jump" data-page="activity">View log ${glyph("arrow-up-right")}</button></div><div class="activity-list">${activity.length?activity.map(a=>`<div class="activity-row"><i class="activity-bullet"></i><div><b>${esc(a.action)} · ${esc(a.entity)}${a.unconfirmed?" · Completion unconfirmed":""}</b><small>${esc(a.username)} · ${date(a.at)} ${esc(a.details||"")}</small></div></div>`).join(""):`<div class="empty">No activity recorded yet.</div>`}</div></section></div>`;
 }
 function renderTable(page){
  let rows=state.data[page]||[];
