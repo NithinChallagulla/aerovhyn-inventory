@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101114">
+  <meta name="theme-color" content="#102942">
   <title>Aerovhyn | Asset & Inventory Control</title>
   <link rel="stylesheet" href="/styles.css">
 </head>
@@ -11,22 +11,20 @@
   <div id="app">
     <section class="login-shell" id="loginView">
       <div class="login-card">
-        <div class="brand-mark">A</div>
-        <div class="eyebrow">AEROVHYN PRIVATE LIMITED</div>
-        <h1>Asset & Inventory<br><span>Control Center</span></h1>
-        <p class="muted">A secure workspace for company assets, stock and operations.</p>
+        <img class="brand-logo" src="/aerovhyn.png" alt="Aerovhyn" width="639" height="549">
+        <h1>Asset &amp; Inventory Control</h1>
         <form id="loginForm">
           <label>Username<input id="username" autocomplete="username" required placeholder="Enter username"></label>
           <label>Password<input id="password" type="password" autocomplete="current-password" required placeholder="Enter password"></label>
           <button class="primary full" type="submit">Sign in <span>→</span></button>
           <p class="form-error" id="loginError"></p>
         </form>
-        <div class="login-foot">Internal company system · Administrator access only</div>
+        <div class="login-foot">Administrator access only</div>
       </div>
     </section>
     <section class="app-shell hidden" id="appView">
       <aside class="sidebar" id="sidebar">
-        <div class="side-brand"><div class="brand-mark small">A</div><div><b>AEROVHYN</b><small>INVENTORY CONTROL</small></div></div>
+        <div class="side-brand"><img class="brand-logo" src="/aerovhyn.png" alt="Aerovhyn" width="639" height="549"></div>
         <nav id="mainNav">
           <button class="nav-item active" data-page="dashboard"><span>◫</span> Overview</button>
           <div class="nav-label">INVENTORY</div>
