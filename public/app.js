@@ -180,7 +180,7 @@ async function refreshPage(manual=false){
    if(activeRefresh===controller)activeRefresh=null;
  }
 }
-setInterval(()=>refreshPage(),2000);
+setInterval(()=>refreshPage(),500);
 document.addEventListener("visibilitychange",()=>{
  if(document.hidden)activeRefresh?.abort();
  else refreshPage();
