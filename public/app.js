@@ -16,7 +16,7 @@ const config = {
   maintenance:{title:"Maintenance",subtitle:"Schedule maintenance tasks, repairs, servicing and calibration.",prefix:"MNT",fields:[
     ["title","Task / equipment","text",true],["assetId","Asset ID","text"],["taskType","Task type","select",true,["Preventive","Corrective repair","Calibration","Inspection","Battery health","Other"]],["priority","Priority","select",true,["Low","Medium","High","Critical"]],["dueDate","Due date","date"],["assignedTo","Assigned to","text"],["status","Status","select",true,["Open","In progress","Completed","Overdue","Cancelled"]],["recurrence","Recurrence","select",false,["None","Weekly","Monthly","Quarterly","Half-yearly","Yearly"]],["cost","Estimated / actual cost (₹)","number"],["notes","Work notes","textarea"]]}
 };
-const titles={dashboard:"Overview",assets:"Fixed assets",stock:"Consumable stock",movements:"Stock movements",locations:"Locations & bins",projects:"Projects",procurement:"Procurement",maintenance:"Maintenance",activity:"Audit activity",users:"Users"};
+const titles={dashboard:"Overview",assets:"Fixed assets",stock:"Consumable stock",movements:"Stock movements",locations:"Locations & bins",projects:"Projects",procurement:"Procurement",maintenance:"Maintenance",activity:"Audit activity"};
 async function api(route,options={}) {
   const res=await fetch(`/api/${route}`,{credentials:"same-origin",headers:{"Content-Type":"application/json",...(options.headers||{})},...options});
   const data=await res.json().catch(()=>({error:"Unexpected server response"}));
@@ -29,41 +29,16 @@ function money(v){return "₹"+Number(v||0).toLocaleString("en-IN",{maximumFract
 function date(v){if(!v)return "—";const d=new Date(v);return isNaN(d)?"—":d.toLocaleDateString("en-IN")}
 function tag(value){const s=String(value||"—");const cls=/completed|paid|good|received|active/i.test(s)?"good":/overdue|critical|damaged|cancelled|retired/i.test(s)?"bad":/pending|high|in progress|needs repair|on hold/i.test(s)?"warn":"";return `<span class="tag ${cls}">${esc(s)}</span>`}
 function setUser(user){state.user=user;$("#userName").textContent=user.displayName||user.username;$("#userRole").textContent=user.role;$("#userAvatar").textContent=(user.displayName||user.username).slice(0,1).toUpperCase()}
-function firstLogin(enabled){
- $("#firstLogin").classList.toggle("hidden",!enabled);
- for(const field of [$("#newPassword"),$("#confirmPassword")]){
-   field.disabled=!enabled;
-   field.required=enabled;
-   field.value="";
- }
- $("#loginForm button").textContent=enabled?"Set password and sign in":"Sign in →";
-}
-for(const field of [$("#username"),$("#password")]){
- field.addEventListener("input",()=>firstLogin(false));
-}
 async function login(e){
  e.preventDefault();
  const button=$("#loginForm button");
  const error=$("#loginError");
  error.textContent="";
  const body={username:$("#username").value,password:$("#password").value};
- if(!$("#newPassword").disabled){
-   body.newPassword=$("#newPassword").value;
-   if(body.newPassword!==$("#confirmPassword").value){
-     error.textContent="The new passwords do not match.";
-     return;
-   }
- }
  button.disabled=true;
  try{
    const result=await api("login",{method:"POST",body:JSON.stringify(body)});
-   if(result.mustChangePassword){
-     firstLogin(true);
-     $("#newPassword").focus();
-     return;
-   }
    $("#loginForm").reset();
-   firstLogin(false);
    setUser(result.user);
    await loadData();
    showApp();
@@ -72,9 +47,6 @@ async function login(e){
  finally{button.disabled=false}
 }
 function showApp(){
- const admin=state.user.role==="admin";
- $('.nav-item[data-page="users"]').classList.toggle("hidden",!admin);
- if(!admin && state.page==="users")state.page="dashboard";
  $("#loginView").classList.add("hidden");$("#appView").classList.remove("hidden");renderPage()}
 function showLogin(){$("#appView").classList.add("hidden");$("#loginView").classList.remove("hidden")}
 const recentAssetChanges = new Map();
@@ -282,14 +254,10 @@ async function loadActivity(before=""){
    redrawPage();
  }catch(error){toast(error.message)}
 }
-function renderUsers(){
- const users=state.data.users||[];
- return `${pageHead("User access","Employees choose their own password at first sign-in.")}<section class="table-panel"><div class="table-wrap"><table><thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Status</th></tr></thead><tbody>${users.map(u=>`<tr><td>${esc(u.username)}</td><td>${esc(u.displayName)}</td><td>${tag(u.role)}</td><td>${tag(u.active?"Active":"Inactive")}</td></tr>`).join("")}</tbody></table></div></section>`;
-}
 function renderPage(){
  $("#pageTitle").textContent=titles[state.page]||"Overview";$("#pageCrumb").textContent=titles[state.page]||"Overview";
  const root=$("#pageContent");
- root.innerHTML=state.page==="dashboard"?renderDashboard():state.page==="activity"?renderActivity():state.page==="users"?renderUsers():state.page==="maintenance"?renderMaintenance():state.page==="movements"?renderMovements():renderTable(state.page);
+ root.innerHTML=state.page==="dashboard"?renderDashboard():state.page==="activity"?renderActivity():state.page==="maintenance"?renderMaintenance():state.page==="movements"?renderMovements():renderTable(state.page);
 }
 function openDialog(page,id=null){
  if(pendingAsset){toast("Finishing the current asset save…");return}

@@ -18,15 +18,10 @@
         <form id="loginForm">
           <label>Username<input id="username" autocomplete="username" required placeholder="Enter username"></label>
           <label>Password<input id="password" type="password" autocomplete="current-password" required placeholder="Enter password"></label>
-          <div id="firstLogin" class="hidden">
-            <p class="muted">Choose a personal password of 6–128 characters to finish signing in.</p>
-            <label>New password<input id="newPassword" type="password" autocomplete="new-password" minlength="6" maxlength="128" disabled></label>
-            <label>Confirm new password<input id="confirmPassword" type="password" autocomplete="new-password" disabled></label>
-          </div>
           <button class="primary full" type="submit">Sign in <span>→</span></button>
           <p class="form-error" id="loginError"></p>
         </form>
-        <div class="login-foot">Internal company system · Authorized users only</div>
+        <div class="login-foot">Internal company system · Administrator access only</div>
       </div>
     </section>
     <section class="app-shell hidden" id="appView">
@@ -45,7 +40,6 @@
           <button class="nav-item" data-page="maintenance"><span>⚙</span> Maintenance</button>
           <div class="nav-label">ADMINISTRATION</div>
           <button class="nav-item" data-page="activity"><span>≡</span> Audit activity</button>
-          <button class="nav-item" data-page="users"><span>♙</span> Users</button>
         </nav>
         <div class="side-bottom"><div class="user-chip"><div class="avatar" id="userAvatar">A</div><div class="user-meta"><b id="userName">Admin</b><small id="userRole">Administrator</small></div></div></div>
       </aside>

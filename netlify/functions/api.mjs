@@ -46,23 +46,25 @@ async function saveAccounts(store, previous, users) {
   return write;
 }
 
-async function accounts(store) {
+function isAdminRoster(roster){
+  const user=roster?.data?.[0];
+  return roster?.data?.length===1 && user.rosterVersion===2 &&
+    user.username==="admin" && user.role==="admin" && user.active && user.sessionKey;
+}
+
+async function adminAccount(store) {
   const previous=await readAccounts(store);
-  if(previous?.data[0]?.rosterVersion===1)return previous;
-  const seed=JSON.parse(await fs.readFile(collectionFile("users"),"utf8"));
-  const admin=(previous?.data ?? seed).find(user=>user.username==="admin");
-  if(!admin)throw new Error("Existing admin is missing");
-  if(typeof admin.password==="string"){
-    admin.passwordHash=passwordHash(admin.password);
-    delete admin.password;
-  }
-  admin.rosterVersion=1;
+  if(isAdminRoster(previous))return previous.data[0];
+  const [admin]=JSON.parse(await fs.readFile(collectionFile("users"),"utf8"));
+  admin.rosterVersion=2;
   admin.sessionKey=crypto.randomBytes(32).toString("hex");
-  const users=[admin,...seed.filter(user=>user.role==="employee")];
-  if(await saveAccounts(store,previous,users))return {data:users};
+  const saved=await logChange(store,{id:"system",username:"system"},"ACCESS CHANGE",
+    "Account","Switched to admin-only access and revoked previous sessions",[],
+    ()=>saveAccounts(store,previous,[admin]));
+  if(saved)return admin;
   const latest=await readAccounts(store);
-  if(latest?.data[0]?.rosterVersion!==1)throw new Error("Account update pending");
-  return latest;
+  if(!isAdminRoster(latest))throw new Error("Account update pending");
+  return latest.data[0];
 }
 function parseCookies(header="") {
   return Object.fromEntries(header.split(";").map(x=>x.trim()).filter(Boolean).map(x=>{
@@ -210,29 +212,14 @@ async function handleRequest(event, deployed) {
       else await fs.access(collectionFile("settings"));
       return response(200,{ok:true,service:"Aerovhyn Inventory API",storage:deployed?"netlify-blobs":"local-json"});
     }
-    const roster=await accounts(store);
-    const users=roster.data;
-    const key=users[0].sessionKey;
+    const user=await adminAccount(store);
+    const key=user.sessionKey;
     if (route==="login" && event.httpMethod==="POST") {
-      const user=users.find(u=>u.username.toLowerCase()===String(body.username||"").trim().toLowerCase() && u.active!==false);
+      const username=String(body.username||"").trim().toLowerCase();
       const password=body.password;
-      if (!user || typeof password!=="string" || password.length>512 ||
+      if (username!==user.username || typeof password!=="string" || password.length>512 ||
           !safeEqual(user.passwordHash,passwordHash(password,user.passwordHash.split(":")[0]))) {
         return response(401,{error:"Invalid username or password"});
-      }
-      if(user.mustChangePassword){
-        if(!body.newPassword)return response(200,{mustChangePassword:true});
-        const next=body.newPassword;
-        if(typeof next!=="string" || next.trim().length<6 || next.length>128 || next===password){
-          return response(400,{error:"Choose a different password with 6 to 128 characters."});
-        }
-        user.passwordHash=passwordHash(next);
-        user.mustChangePassword=false;
-        const saved=await logChange(store,user,"PASSWORD SET","Account","First sign-in",[],
-          ()=>roster.etag ? saveAccounts(store,roster,users) : false);
-        if(!saved){
-          return response(409,{error:"Accounts changed. Please sign in again."});
-        }
       }
       const token=issueSession(user,key);
       await logChange(store,user,"LOGIN","Session","User signed in");
@@ -241,7 +228,7 @@ async function handleRequest(event, deployed) {
     }
     const cookies=parseCookies(event.headers?.cookie||event.headers?.Cookie||"");
     const session=verifySession(cookies[COOKIE],key);
-    const current=session && users.find(u=>u.id===session.sub && u.username===session.username && !u.mustChangePassword && u.active!==false);
+    const current=session?.sub===user.id && session.username===user.username ? user : null;
     if (route==="logout" && event.httpMethod==="POST") {
       const secure = deployed ? "; Secure" : "";
       if(current)await logChange(store,current,"LOGOUT","Session","User signed out");
@@ -261,7 +248,7 @@ async function handleRequest(event, deployed) {
       else if(page==="dashboard")names=["assets","stock","maintenance"];
       else if(page==="movements")names=["movements","stock"];
       else if(registers.includes(page))names=[page];
-      else if(page!=="users" && page!=="activity")return response(404,{error:"Unknown page"});
+      else if(page!=="activity")return response(404,{error:"Unknown page"});
       const data={};
       await Promise.all(names.map(async name=>{data[name]=await readCollection(name)}));
       if(["all","dashboard","activity"].includes(page)){
@@ -273,7 +260,6 @@ async function handleRequest(event, deployed) {
           data.activityVersion=history.version;
         }
       }
-      if(page==="all" || page==="users")data.users=current.role==="admin"?users.map(publicUser):[];
       return response(200,page==="all"?data:{user:publicUser(current),data});
     }
     if (route==="stock-movement" && event.httpMethod==="POST") {

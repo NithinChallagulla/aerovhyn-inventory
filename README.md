@@ -26,7 +26,7 @@ The local API reads and writes JSON files in `/data`. Your local data is therefo
 
 ## 3. Accounts
 
-The admin manages access. Employees sign in with an individual temporary password and choose a personal password before entering inventory. The bundled roster contains salted scrypt hashes. Local runtime accounts are stored in .local-users.json. Production uses the users blob and preserves the existing admin during migration.
+Only admin can sign in. The seed stores a salted scrypt hash. Runtime account state and session keys are stored in .local-users.json locally and the users blob in production.
 
 ## 4. Data files
 

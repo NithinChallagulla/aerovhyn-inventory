@@ -5,51 +5,6 @@
     "displayName": "Administrator",
     "role": "admin",
     "active": true,
-    "passwordHash": "0b15aff3fa14ee1520f33f526615056e:99a63bda907bfd59d0269b0a8f1f9604a57f4a9b9f108f8efbc3ffdcdbd786b900e882bd3bb50bdcdd3e3fc55f94ffc6983a55f61d3c65607469a72acf85af30"
-  },
-  {
-    "id": "EMP-TARAN",
-    "username": "taran",
-    "displayName": "Taran",
-    "role": "employee",
-    "active": true,
-    "mustChangePassword": true,
-    "passwordHash": "a238ed2dc6dc5cd6d9de111049c3636e:fe04b01d122585c75de0e6bb73d3be490c6d1ef34c55b30150e0579188900e8a543180de34f4734ecbb40b947400099dba78dc8d9ac90a585a27b1b2b6580a96"
-  },
-  {
-    "id": "EMP-PRANAV",
-    "username": "pranav",
-    "displayName": "Pranav",
-    "role": "employee",
-    "active": true,
-    "mustChangePassword": true,
-    "passwordHash": "1615430efcad722e7f6a57f015e402c0:3ff540253d5d8e8413cdcd2e3922dbfc16628c21783904bf5ed808c6f2ed93e6a3aa49807fd8cfbf8c8059989909c48c8c32227dfc8135db4e1ad6805a937988"
-  },
-  {
-    "id": "EMP-RITHESH",
-    "username": "rithesh",
-    "displayName": "Rithesh",
-    "role": "employee",
-    "active": true,
-    "mustChangePassword": true,
-    "passwordHash": "da2694eb533c7a8af754a3e906be290d:f3b08e707e8120e0ac0da26f0b468c4b98018bb4c1742a1a1e263d9db60feaf9f92ac3a6bc96f20b4233bcdd265aca53fef2bb3670451c5c27a981cfa3e93495"
-  },
-  {
-    "id": "EMP-VIJAY",
-    "username": "vijay",
-    "displayName": "Vijay",
-    "role": "employee",
-    "active": true,
-    "mustChangePassword": true,
-    "passwordHash": "dcfb29c1446ceb29b6e58c6d08ce6688:e2c6a93b9c5a06364b1ac5c1178e260deae515f647589f630a488e976d00874167f671abf532064eb953082ef57a63687d7769b8e2c7d52a62ab34c6ed1089bb"
-  },
-  {
-    "id": "EMP-MITHILESH",
-    "username": "mithilesh",
-    "displayName": "Mithilesh",
-    "role": "employee",
-    "active": true,
-    "mustChangePassword": true,
-    "passwordHash": "f6226db5bd25b08403c23f0ba68fcf6a:b70066f19408869266de0601642e64d1f3a5a9d678b2fa86d794e1702c0200c447aeebb20de8ddf37bc472a52356d2bef84934e68d62f9cbcec708a216a74f52"
+    "passwordHash": "3bdb6f594cf09dce4644c6c16d64c686:418f7ebda50efe871e5cb5c0b481d3417fae3d1330a1758433a10dae2e97cba1e312fb177b9527e08749459aab8ef7640d2016313444494d92fd4e2c1781f51c"
   }
 ]
