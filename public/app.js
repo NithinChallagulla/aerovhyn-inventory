@@ -127,7 +127,7 @@ async function refreshAssets(){
 }
 setInterval(refreshAssets,2000);
 async function logout(){try{await api("logout",{method:"POST",body:"{}"})}catch{}state.user=null;pendingAsset=null;recentAssetChanges.clear();showLogin()}
-function go(page){state.page=page;$("#sidebar").classList.remove("open");document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.page===page));renderPage()}
+function go(page){state.page=page;$("#sidebar").classList.remove("open");document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.page===page));renderPage();if(page==="activity")loadActivity()}
 function pageHead(title,subtitle,button=""){return `<div class="page-head"><div><h3>${title}</h3><p>${subtitle}</p></div><div class="head-actions">${button}</div></div>`}
 function stat(label,value,note,icon){return `<div class="stat-card"><div class="stat-top"><span>${label}</span><span class="stat-icon">${icon}</span></div><div class="stat-value">${value}</div><div class="stat-note">${note}</div></div>`}
 function renderDashboard(){
@@ -139,7 +139,7 @@ function renderDashboard(){
  return `${pageHead("Company overview","A live view of Aerovhyn's physical assets, inventory and operations.")}
  <div class="stats-grid">${stat("Registered assets",assets.length,"Individually tracked property","▣")}${stat("Stock line items",stock.length,"Consumable inventory records","▤")}${stat("Low-stock alerts",low,low?"Items at or below reorder level":"No items below reorder level","!")}${stat("Open maintenance",open,"Tasks requiring attention","⚙")}</div>
  <div class="dashboard-grid"><section class="panel"><div class="panel-head"><h3>Quick actions</h3><small>COMMON WORKFLOWS</small></div><div class="quick-grid"><button class="quick-link" data-new="assets"><b>＋ Register an asset</b><small>Add a laptop, drone, tool or equipment</small></button><button class="quick-link" data-new="stock"><b>＋ Add stock item</b><small>Create a new SKU and opening quantity</small></button><button class="quick-link" data-new="maintenance"><b>＋ Schedule maintenance</b><small>Create a service or inspection task</small></button><button class="quick-link" data-new="procurement"><b>＋ Record purchase</b><small>Register PO, vendor and invoice details</small></button></div><div class="panel-head" style="margin-top:25px"><h3>Inventory valuation</h3><small>RECORDED PURCHASE COST</small></div><div class="stat-value">${money(value)}</div><div class="stat-note">Assets purchase cost + available stock value</div></section>
- <section class="panel"><div class="panel-head"><h3>Recent activity</h3><small>LAST 7 EVENTS</small></div><div class="activity-list">${activity.length?activity.map(a=>`<div class="activity-row"><i class="activity-bullet"></i><div><b>${esc(a.action)} · ${esc(a.entity)}</b><small>${esc(a.username)} · ${date(a.at)} ${esc(a.details||"")}</small></div></div>`).join(""):`<div class="empty">No activity recorded yet.</div>`}</div></section></div>`;
+ <section class="panel"><div class="panel-head"><h3>Recent activity</h3><small>LAST 7 EVENTS</small></div><div class="activity-list">${activity.length?activity.map(a=>`<div class="activity-row"><i class="activity-bullet"></i><div><b>${esc(a.action)} · ${esc(a.entity)}${a.unconfirmed?" · Completion unconfirmed":""}</b><small>${esc(a.username)} · ${date(a.at)} ${esc(a.details||"")}</small></div></div>`).join(""):`<div class="empty">No activity recorded yet.</div>`}</div></section></div>`;
 }
 function renderTable(page){
  let rows=state.data[page]||[];
@@ -171,9 +171,37 @@ function renderMaintenance(){
  <div class="stats-grid">${stat("Total tasks",rows.length,"All maintenance records","⚙")}${stat("Open",rows.filter(x=>x.status==="Open").length,"Awaiting work","○")}${stat("In progress",rows.filter(x=>x.status==="In progress").length,"Currently being worked on","◷")}${stat("Completed",rows.filter(x=>x.status==="Completed").length,"Closed tasks","✓")}</div>
  <section class="panel"><div class="panel-head"><h3>Maintenance schedule</h3><small>${rows.length} TASKS</small></div>${rows.length?rows.map(x=>`<div class="maintenance-card"><div style="display:flex;justify-content:space-between;gap:12px"><b>${esc(x.title)}</b>${tag(x.status)}</div><p>${esc(x.taskType)} · ${esc(x.assetId||"No asset linked")} · Due ${date(x.dueDate)}</p><div class="maintenance-meta">${tag(x.priority)}<span class="tag">Assigned: ${esc(x.assignedTo||"Unassigned")}</span><span class="tag">ID: ${esc(x.id)}</span></div><div class="row-actions" style="margin-top:12px"><button class="mini-btn" data-edit="${esc(x.id)}" data-edit-page="maintenance">Edit task</button><button class="mini-btn" data-delete="${esc(x.id)}" data-delete-page="maintenance">Delete</button></div></div>`).join(""):`<div class="empty">No maintenance tasks scheduled.</div>`}</section>`;
 }
+function auditValue(value){
+ if(value===null || value==="")return "—";
+ return esc(typeof value==="object"?JSON.stringify(value):String(value));
+}
 function renderActivity(){
  const rows=state.data.activity||[];
- return `${pageHead("Audit activity","A chronological record of actions performed in the system.")}<section class="panel"><div class="activity-list">${rows.length?rows.map(a=>`<div class="activity-row"><i class="activity-bullet"></i><div><b>${esc(a.action)} · ${esc(a.entity)} · ${esc(a.details||"")}</b><small>${esc(a.username)} · ${new Date(a.at).toLocaleString("en-IN")}</small></div></div>`).join(""):`<div class="empty">No activity yet.</div>`}</div></section>`;
+ const events=rows.map(entry=>{
+   const fields=(entry.changes||[]).map(change=>
+     `<li><b>${esc(change.field)}</b> ${auditValue(change.previous)} → ${auditValue(change.next)}</li>`
+   ).join("");
+   const status=entry.unconfirmed?" · Completion unconfirmed":"";
+   return `<div class="activity-row"><i class="activity-bullet"></i><div>
+     <b>${esc(entry.username)} · ${esc(entry.action)} · ${esc(entry.entity)}${status}</b>
+     <small>${esc(entry.details)} · ${esc(new Date(entry.at).toLocaleString("en-IN"))}</small>
+     ${fields?`<details><summary>View changes</summary><ul>${fields}</ul></details>`:""}
+   </div></div>`;
+ }).join("");
+ const older=state.data.activityNext?'<button class="secondary" id="olderActivity">Load older activity</button>':"";
+ return `${pageHead("Audit activity","Read-only history of account and inventory changes.")}
+   <section class="panel"><div class="activity-list">${events||'<div class="empty">No activity yet.</div>'}</div>${older}</section>`;
+}
+
+async function loadActivity(before=""){
+ const data=state.data;
+ try{
+   const result=await api("activity"+(before?"?before="+encodeURIComponent(before):""));
+   if(state.data!==data || state.page!=="activity")return;
+   data.activity=before?[...data.activity,...result.rows]:result.rows;
+   data.activityNext=result.next;
+   renderPage();
+ }catch(error){toast(error.message)}
 }
 function renderUsers(){
  const users=state.data.users||[];
@@ -227,7 +255,7 @@ async function saveRecord(e){
      const index=rows.findIndex(asset=>asset.id===record.id);
      if(index<0) rows.unshift(record);
      else rows[index]=record;
-     if(result.activity) state.data.activity=[result.activity,...state.data.activity.filter(entry=>entry.id!==result.activity.id)].slice(0,500);
+     if(result.activity) state.data.activity=[result.activity,...state.data.activity.filter(entry=>entry.id!==result.activity.id)];
      renderPage();
    }else{
      try {await loadData();renderPage()} catch {toast("Record saved. Refresh to see the latest data.");return}
@@ -247,6 +275,11 @@ async function deleteRecord(page,id){
  try{await api(`${page}/${encodeURIComponent(id)}`,{method:"DELETE"});if(page==="assets")recentAssetChanges.set(id,{record:null,expires:Date.now()+60000});await loadData();renderPage();toast("Record deleted")}catch(e){toast(e.message)}
 }
 document.addEventListener("click",e=>{
+ if(e.target.id==="olderActivity"){
+   e.target.disabled=true;
+   loadActivity(state.data.activityNext).finally(()=>{e.target.disabled=false});
+   return;
+ }
  const nav=e.target.closest("[data-page]");if(nav){go(nav.dataset.page);return}
  const add=e.target.closest("[data-new]");if(add){openDialog(add.dataset.new);return}
  const edit=e.target.closest("[data-edit]");if(edit){openDialog(edit.dataset.editPage||state.page,edit.dataset.edit);return}

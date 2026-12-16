@@ -93,16 +93,80 @@ function collections(store) {
         if (value !== null) return value;
       }
       const seed = JSON.parse(await fs.readFile(file, "utf8"));
-      if (store) await store.setJSON(name, seed);
+      if (store && name!=="activity") await store.setJSON(name, seed);
       return seed;
     },
     async writeCollection(name, value) {
+      if(name==="activity")throw new Error("Audit history is read-only");
       const file = collectionFile(name);
       if (store) await store.setJSON(name, value);
       else await fs.writeFile(file, JSON.stringify(value, null, 2) + "\n");
     }
   };
 }
+const auditDirectory=path.join(root,".audit");
+const auditPrefix="audit-v1/";
+async function appendAudit(store,key,value){
+  if(store){
+    const result=await store.setJSON(auditPrefix+key,value,{onlyIfNew:true});
+    if(!result.modified)throw new Error("Audit key already exists");
+    return;
+  }
+  await fs.mkdir(auditDirectory,{recursive:true});
+  await fs.writeFile(path.join(auditDirectory,key),JSON.stringify(value),{flag:"wx",mode:0o600});
+}
+
+function fieldChanges(before,after){
+  const changes=[];
+  for(const field of new Set([...Object.keys(before),...Object.keys(after)])){
+    if(/password|secret|token|sessionKey|createdAt|updatedAt/i.test(field))continue;
+    const previous=Object.hasOwn(before,field)?before[field]:null;
+    const next=Object.hasOwn(after,field)?after[field]:null;
+    if(JSON.stringify(previous)!==JSON.stringify(next))changes.push({field,previous,next});
+  }
+  return changes;
+}
+
+async function logChange(store,user,action,entity,details,changes=[],apply){
+  const id=Date.now()+"-"+crypto.randomUUID();
+  const event={id,at:new Date().toISOString(),userId:user.id,username:user.username,action,entity,details,changes};
+  // Write the intent first so a failed log write prevents an unrecorded change.
+  await appendAudit(store,id+".json",{...event,requiresReceipt:Boolean(apply)});
+  if(apply){
+    if(await apply()===false)return null;
+    try{
+      await appendAudit(store,id+".done",{at:new Date().toISOString()});
+    }catch(error){
+      console.error("Audit receipt unavailable",id,error);
+      return {...event,unconfirmed:true};
+    }
+  }
+  return event;
+}
+
+async function auditPage(store,readCollection,before="",limit=25){
+  const files=store
+    ? (await store.list({prefix:auditPrefix})).blobs.map(blob=>blob.key.slice(auditPrefix.length))
+    : await fs.readdir(auditDirectory).catch(error=>{
+        if(error.code==="ENOENT")return [];
+        throw error;
+      });
+  const keys=new Set(files);
+  const legacy=await readCollection("activity");
+  const items=files.filter(file=>file.endsWith(".json")).map(file=>({file,key:file.slice(0,-5)}));
+  legacy.forEach((row,index)=>items.push({row,key:String(Date.parse(row.at)||0).padStart(13,"0")+"-legacy-"+index}));
+  const sorted=items.filter(item=>!before || item.key<before).sort((a,b)=>a.key<b.key?1:-1);
+  const page=sorted.slice(0,limit);
+  const rows=await Promise.all(page.map(async item=>{
+    if(item.row)return item.row;
+    const event=store ? await store.get(auditPrefix+item.file,{type:"json"})
+      : JSON.parse(await fs.readFile(path.join(auditDirectory,item.file),"utf8"));
+    if(!event)return null;
+    return {...event,unconfirmed:event.requiresReceipt && !keys.has(item.key+".done")};
+  }));
+  return {rows:rows.filter(Boolean),next:sorted.length>limit?page.at(-1).key:null};
+}
+
 function response(statusCode,data,extraHeaders={}) {
   return {statusCode,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"Content-Type","Access-Control-Allow-Methods":"GET,POST,PUT,DELETE,OPTIONS",...extraHeaders},body:JSON.stringify(data)};
 }
@@ -144,13 +208,6 @@ async function handleRequest(event, deployed) {
       else await fs.access(collectionFile("settings"));
       return response(200,{ok:true,service:"Aerovhyn Inventory API",storage:deployed?"netlify-blobs":"local-json"});
     }
-    async function addActivity(user,action,entity,details="") {
-      const rows=await readCollection("activity");
-      rows.unshift({id:idFor("ACT",rows),at:new Date().toISOString(),username:user?.username||"system",action,entity,details});
-      await writeCollection("activity",rows.slice(0,500));
-      return rows[0];
-    }
-
     const roster=await accounts(store);
     const users=roster.data;
     const key=users[0].sessionKey;
@@ -169,28 +226,37 @@ async function handleRequest(event, deployed) {
         }
         user.passwordHash=passwordHash(next);
         user.mustChangePassword=false;
-        if(!roster.etag || !await saveAccounts(store,roster,users)){
+        const saved=await logChange(store,user,"PASSWORD SET","Account","First sign-in",[],
+          ()=>roster.etag ? saveAccounts(store,roster,users) : false);
+        if(!saved){
           return response(409,{error:"Accounts changed. Please sign in again."});
         }
       }
       const token=issueSession(user,key);
-      await addActivity(user,"LOGIN","Session","User signed in");
+      await logChange(store,user,"LOGIN","Session","User signed in");
       const secure = deployed ? "; Secure" : "";
       return response(200,{ok:true,user:publicUser(user)},{ "Set-Cookie":`${COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly${secure}; SameSite=Lax; Max-Age=${SESSION_HOURS*3600}` });
     }
-    if (route==="logout" && event.httpMethod==="POST") {
-      const secure = deployed ? "; Secure" : "";
-      return response(200,{ok:true},{ "Set-Cookie":`${COOKIE}=; Path=/; HttpOnly${secure}; SameSite=Lax; Max-Age=0` });
-    }
     const cookies=parseCookies(event.headers?.cookie||event.headers?.Cookie||"");
     const session=verifySession(cookies[COOKIE],key);
-    if (!session) return response(401,{error:"Authentication required. Please sign in again."});
-    const current=users.find(u=>u.id===session.sub && u.username===session.username && !u.mustChangePassword && u.active!==false);
+    const current=session && users.find(u=>u.id===session.sub && u.username===session.username && !u.mustChangePassword && u.active!==false);
+    if (route==="logout" && event.httpMethod==="POST") {
+      const secure = deployed ? "; Secure" : "";
+      if(current)await logChange(store,current,"LOGOUT","Session","User signed out");
+      return response(200,{ok:true},{ "Set-Cookie":`${COOKIE}=; Path=/; HttpOnly${secure}; SameSite=Lax; Max-Age=0` });
+    }
     if (!current) return response(401,{error:"Account is inactive or no longer exists"});
     if (route==="me" && event.httpMethod==="GET") return response(200,{user:publicUser(current)});
+    if(route==="activity" && event.httpMethod==="GET"){
+      const before=event.queryStringParameters?.before||url.searchParams.get("before")||"";
+      return response(200,await auditPage(store,readCollection,before));
+    }
     if (route==="bootstrap" && event.httpMethod==="GET") {
-      const names=["assets","stock","movements","projects","procurement","maintenance","locations","activity","settings"];
+      const names=["assets","stock","movements","projects","procurement","maintenance","locations","settings"];
       const data={}; for(const name of names) data[name]=await readCollection(name);
+      const history=await auditPage(store,readCollection,"",7);
+      data.activity=history.rows;
+      data.activityNext=history.next;
       data.users=current.role==="admin"?users.map(publicUser):[];
       return response(200,data);
     }
@@ -210,12 +276,17 @@ async function handleRequest(event, deployed) {
       if(after<0) return response(409,{error:`Insufficient stock. Available quantity: ${before}`});
       item.quantity=after;
       item.updatedAt=new Date().toISOString();
-      await writeCollection("stock",stockRows);
+
       const movements=await readCollection("movements");
       const movement={id:idFor("MOV",movements),stockId:item.id,itemName:item.name,type,quantity:amount,beforeQuantity:before,afterQuantity:after,reference:body.reference||"",project:body.project||"",performedBy:current.username,notes:body.notes||"",createdAt:new Date().toISOString()};
       movements.unshift(movement);
-      await writeCollection("movements",movements);
-      await addActivity(current,"STOCK "+type.toUpperCase(),"Stock movement",`${item.name}: ${before} → ${after}`);
+      await logChange(store,current,"STOCK "+type.toUpperCase(),"Stock movement",
+        `${item.id} · ${item.name} · ${movement.id}`,
+        [{field:"quantity",previous:before,next:after},...fieldChanges({},{reference:movement.reference,project:movement.project,notes:movement.notes})],
+        async()=>{
+          await writeCollection("stock",stockRows);
+          await writeCollection("movements",movements);
+        });
       return response(201,movement);
     }
     const [collection,id] = route.split("/");
@@ -230,13 +301,14 @@ async function handleRequest(event, deployed) {
       if (body.id && rows.some(row => row.id === body.id)) return response(409,{error:"Record ID already exists"});
       const row={...body,id:body.id||idFor(collection.slice(0,3).toUpperCase(),rows),createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
       rows.unshift(row);
-      await writeCollection(collection,rows);
-      if(collection==="stock" && Number(row.quantity||0)>0) {
-        const movements=await readCollection("movements");
-        movements.unshift({id:idFor("MOV",movements),stockId:row.id,itemName:row.name,type:"Opening Balance",quantity:Number(row.quantity),beforeQuantity:0,afterQuantity:Number(row.quantity),reference:"Initial stock registration",project:"",performedBy:current.username,notes:"Opening quantity captured when stock item was created",createdAt:new Date().toISOString()});
-        await writeCollection("movements",movements);
-      }
-      const activity=await addActivity(current,"CREATE",collection,row.id);
+      const activity=await logChange(store,current,"CREATE",collection,row.id,fieldChanges({},row),async()=>{
+        await writeCollection(collection,rows);
+        if(collection==="stock" && Number(row.quantity||0)>0) {
+          const movements=await readCollection("movements");
+          movements.unshift({id:idFor("MOV",movements),stockId:row.id,itemName:row.name,type:"Opening Balance",quantity:Number(row.quantity),beforeQuantity:0,afterQuantity:Number(row.quantity),reference:"Initial stock registration",project:"",performedBy:current.username,notes:"Opening quantity captured when stock item was created",createdAt:new Date().toISOString()});
+          await writeCollection("movements",movements);
+        }
+      });
       if (collection==="assets" && event.queryStringParameters?.includeActivity==="1") return response(201,{record:row,activity});
       return response(201,row);
     }
@@ -245,16 +317,19 @@ async function handleRequest(event, deployed) {
       if(index<0) return response(404,{error:"Record not found"});
       if(collection==="stock" && Object.prototype.hasOwnProperty.call(body,"quantity") && Number(body.quantity)!==Number(rows[index].quantity||0))
         return response(409,{error:"Change stock quantities through Stock movements so every change is recorded in the ledger."});
+      const original=rows[index];
       rows[index]={...rows[index],...body,id:rows[index].id,updatedAt:new Date().toISOString()};
-      await writeCollection(collection,rows);
-      const activity=await addActivity(current,"UPDATE",collection,rows[index].id);
+      const activity=await logChange(store,current,"UPDATE",collection,original.id,
+        fieldChanges(original,rows[index]),()=>writeCollection(collection,rows));
       if (collection==="assets" && event.queryStringParameters?.includeActivity==="1") return response(200,{record:rows[index],activity});
       return response(200,rows[index]);
     }
     if (event.httpMethod==="DELETE" && id) {
       const index=rows.findIndex(x=>x.id===decodeURIComponent(id));
       if(index<0) return response(404,{error:"Record not found"});
-      const [removed]=rows.splice(index,1); await writeCollection(collection,rows); await addActivity(current,"DELETE",collection,removed.id);
+      const [removed]=rows.splice(index,1);
+      await logChange(store,current,"DELETE",collection,removed.id,
+        fieldChanges(removed,{}),()=>writeCollection(collection,rows));
       return response(200,{ok:true});
     }
     return response(405,{error:"Method not allowed"});
