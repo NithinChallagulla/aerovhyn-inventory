@@ -198,3 +198,88 @@ dialog::backdrop{background:#0c223c99;backdrop-filter:blur(4px)}
  .dashboard-grid,.quick-grid{grid-template-columns:minmax(0,1fr)}
 
 }
+
+/* Shared controls */
+.glyph {
+ width:18px;height:18px;flex:none;vertical-align:middle;
+ fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round
+}
+#logoutBtn,.jump{display:inline-flex;align-items:center;gap:7px}
+#logoutBtn .glyph,.jump .glyph{width:15px;height:15px}
+.jump{background:none;border:0;padding:5px 0;color:#285579;font-size:12px;font-weight:700}
+.jump:hover{text-decoration:underline}
+.stat-top{align-items:center;gap:5px}
+.stat-icon{flex:none}
+.stats-grid .stat-card:nth-child(2) .stat-icon{background:#dcefe9;color:#216959}
+.stats-grid .stat-card:nth-child(3) .stat-icon{background:#faecd5;color:#935b13}
+.stats-grid .stat-card:nth-child(4) .stat-icon{background:#eae6f6;color:#5b5088}
+.quick-link .glyph{float:right;color:#305f84;width:16px;height:16px}
+.quick-link b{font-size:13px}
+.panel-head h3{font-size:16px}
+.dashboard-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
+.activity-row>div{min-width:0;overflow-wrap:anywhere}
+
+/* Inventory charts */
+.insights{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-bottom:16px}
+.valuation{
+ display:flex;align-items:center;justify-content:space-between;
+ padding:clamp(18px,2vw,32px);gap:14px;min-height:216px;color:#fffefa;
+ background:radial-gradient(ellipse at top right,#265274,transparent 78%),#102942;
+ border-radius:16px;box-shadow:0 6px 18px #10294216
+}
+.valuation-copy{min-width:0;flex:1}
+.valuation h3{font-size:14px;font-weight:500;color:#d4e4f0;margin:0}
+.total-value{font:700 clamp(24px,2.3vw,38px)/1.2 'Space Grotesk',sans-serif;letter-spacing:-.04em;margin:7px 0 24px;overflow-wrap:anywhere}
+.value-line{display:flex;align-items:center;gap:7px;font-size:12px;color:#e4eef5;margin-top:9px;flex-wrap:wrap}
+.value-line b{margin-left:auto;color:white;overflow-wrap:anywhere}
+.value-line:before{content:"";width:9px;height:9px;background:#90d6c9;border-radius:50%}
+.value-line:last-child:before{background:#86b6ed}
+.ring{
+ width:36%;max-width:158px;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;
+ background:conic-gradient(#90d6c9 0 var(--share),#86b6ed var(--share) 100%)
+}
+.ring.empty-ring{background:#ffffff26}
+.ring>div{width:78%;aspect-ratio:1;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#173852}
+.ring strong{font:700 clamp(18px,1.8vw,32px) 'Space Grotesk',sans-serif}
+.ring small{font-size:11px;color:#e0ebf5}
+.ring .glyph{width:34%;height:34%;color:#a8cadf}
+.categories{display:flex;flex-direction:column;padding:20px 24px;justify-content:center}
+.categories .panel-head{margin:0 0 auto;padding-bottom:12px}
+.category-row{display:grid;grid-template-columns:minmax(90px,40%) 1fr 30px;align-items:center;gap:10px;padding:6px 0;font-size:12px}
+.category-row span{overflow-wrap:anywhere}
+.category-row strong{text-align:right}
+.track{background:#e7edf1;border-radius:6px;height:9px;overflow:hidden}
+.track i{display:block;height:100%;border-radius:6px;background:linear-gradient(90deg,#214866,#4d88ad)}
+.no-assets{flex:1;display:grid;place-content:center;justify-items:center;text-align:center;color:var(--muted);font-size:13px;gap:12px;min-height:105px}
+.no-assets .glyph{width:34px;height:34px;color:#567c96}
+@media(max-width:1100px){
+ .insights,.dashboard-grid{grid-template-columns:minmax(0,1fr)}
+ .value-line{max-width:325px}
+}
+@media(max-width:560px){
+ .valuation{min-height:175px;gap:10px;padding:16px}
+ .ring{width:32%}
+ .ring small{font-size:9px}
+ .categories{padding:15px}
+ .total-value{margin-bottom:15px}
+ .value-line{font-size:11px;gap:4px}
+ .stat-top{font-size:12px}
+ .stat-icon{width:24px;height:24px}
+ .stat-icon .glyph{width:15px;height:15px}
+ #logoutBtn .glyph{display:none}
+}
+@media(prefers-reduced-motion:no-preference){
+ button,.stat-card{transition:background-color .18s,border-color .18s,box-shadow .18s,transform .18s}
+ .quick-link:hover,.primary:hover{transform:translateY(-2px);box-shadow:0 6px 14px #10294216}
+ .nav-item .glyph,.jump .glyph{transition:transform .2s}
+ .nav-item:hover .glyph{transform:translateX(2px)}
+ .jump:hover .glyph{transform:translate(2px,-2px)}
+ button:active{transform:scale(.98)}
+ .login-card,dialog[open]{animation:arrive .25s ease-out}
+ #refreshBtn:disabled .glyph{animation:rotate .7s linear infinite}
+ @keyframes arrive{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}
+ @keyframes rotate{to{transform:rotate(360deg)}}
+}
+@media(prefers-reduced-motion:reduce){
+ .sidebar,.toast{transition:none}
+}

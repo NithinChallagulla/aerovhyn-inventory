@@ -26,28 +26,28 @@
       <aside class="sidebar" id="sidebar">
         <div class="side-brand"><img class="brand-logo" src="/aerovhyn.png" alt="Aerovhyn" width="639" height="549"></div>
         <nav id="mainNav">
-          <button class="nav-item active" data-page="dashboard"><span>◫</span> Overview</button>
+          <button class="nav-item active" data-page="dashboard"><svg class="glyph" aria-hidden="true"><use href="/icons.svg#layout-dashboard"></use></svg> Overview</button>
           <div class="nav-label">INVENTORY</div>
-          <button class="nav-item" data-page="assets"><span>▣</span> Fixed assets</button>
-          <button class="nav-item" data-page="stock"><span>▤</span> Consumable stock</button>
-          <button class="nav-item" data-page="movements"><span>⇄</span> Stock movements</button>
-          <button class="nav-item" data-page="locations"><span>⌖</span> Locations & bins</button>
+          <button class="nav-item" data-page="assets"><svg class="glyph" aria-hidden="true"><use href="/icons.svg#package"></use></svg> Fixed assets</button>
+          <button class="nav-item" data-page="stock"><svg class="glyph" aria-hidden="true"><use href="/icons.svg#layers"></use></svg> Consumable stock</button>
+          <button class="nav-item" data-page="movements"><svg class="glyph" aria-hidden="true"><use href="/icons.svg#arrow-left-right"></use></svg> Stock movements</button>
+          <button class="nav-item" data-page="locations"><svg class="glyph" aria-hidden="true"><use href="/icons.svg#map-pin"></use></svg> Locations & bins</button>
           <div class="nav-label">OPERATIONS</div>
-          <button class="nav-item" data-page="projects"><span>◇</span> Projects</button>
-          <button class="nav-item" data-page="procurement"><span>⇩</span> Procurement</button>
-          <button class="nav-item" data-page="maintenance"><span>⚙</span> Maintenance</button>
+          <button class="nav-item" data-page="projects"><svg class="glyph" aria-hidden="true"><use href="/icons.svg#folder-kanban"></use></svg> Projects</button>
+          <button class="nav-item" data-page="procurement"><svg class="glyph" aria-hidden="true"><use href="/icons.svg#shopping-cart"></use></svg> Procurement</button>
+          <button class="nav-item" data-page="maintenance"><svg class="glyph" aria-hidden="true"><use href="/icons.svg#wrench"></use></svg> Maintenance</button>
           <div class="nav-label">ADMINISTRATION</div>
-          <button class="nav-item" data-page="activity"><span>≡</span> Audit activity</button>
+          <button class="nav-item" data-page="activity"><svg class="glyph" aria-hidden="true"><use href="/icons.svg#history"></use></svg> Audit activity</button>
         </nav>
         <div class="side-bottom"><div class="user-chip"><div class="avatar" id="userAvatar">A</div><div class="user-meta"><b id="userName">Admin</b><small id="userRole">Administrator</small></div></div></div>
       </aside>
       <main class="main-area">
-        <header class="topbar"><button class="mobile-menu" id="menuBtn">☰</button><div><div class="crumb">AEROVHYN <span>/</span> <b id="pageCrumb">Overview</b></div><h2 id="pageTitle">Overview</h2></div><div class="top-actions"><span class="status-dot"></span><span class="status-text">Workspace active</span><button class="icon-btn" id="refreshBtn" title="Refresh">↻</button><button type="button" id="logoutBtn" class="secondary">Logout</button></div></header>
+        <header class="topbar"><button class="mobile-menu" id="menuBtn" aria-label="Menu"><svg class="glyph" aria-hidden="true"><use href="/icons.svg#menu"></use></svg></button><div><div class="crumb">AEROVHYN <span>/</span> <b id="pageCrumb">Overview</b></div><h2 id="pageTitle">Overview</h2></div><div class="top-actions"><span class="status-dot"></span><span class="status-text">Workspace active</span><button class="icon-btn" id="refreshBtn" title="Refresh"><svg class="glyph" aria-hidden="true"><use href="/icons.svg#refresh-cw"></use></svg></button><button type="button" id="logoutBtn" class="secondary"><svg class="glyph" aria-hidden="true"><use href="/icons.svg#log-out"></use></svg>Logout</button></div></header>
         <div class="content" id="pageContent"></div>
       </main>
     </section>
     <div class="toast" id="toast"></div>
-    <dialog id="recordDialog" class="record-dialog"><form id="recordForm" method="dialog"><div class="dialog-head"><div><div class="eyebrow" id="dialogEyebrow">NEW RECORD</div><h3 id="dialogTitle">Add record</h3></div><button type="button" class="icon-btn" id="closeDialog">×</button></div><div class="form-grid" id="dialogFields"></div><div class="dialog-actions"><button type="button" class="secondary" id="cancelDialog">Cancel</button><button class="primary" type="submit">Save record</button></div></form></dialog>
+    <dialog id="recordDialog" class="record-dialog"><form id="recordForm" method="dialog"><div class="dialog-head"><div><div class="eyebrow" id="dialogEyebrow">NEW RECORD</div><h3 id="dialogTitle">Add record</h3></div><button type="button" class="icon-btn" id="closeDialog" aria-label="Close"><svg class="glyph" aria-hidden="true"><use href="/icons.svg#x"></use></svg></button></div><div class="form-grid" id="dialogFields"></div><div class="dialog-actions"><button type="button" class="secondary" id="cancelDialog">Cancel</button><button class="primary" type="submit">Save record</button></div></form></dialog>
   </div>
   <script src="/app.js" defer></script>
 </body>

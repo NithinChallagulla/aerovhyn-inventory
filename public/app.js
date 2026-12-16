@@ -176,20 +176,61 @@ function go(page){
  $("#sidebar").classList.remove("open");
  document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.page===page));
  renderPage();
+ if(!matchMedia("(prefers-reduced-motion: reduce)").matches){
+   $("#pageContent").animate([{opacity:0.45,transform:"translateY(5px)"},{opacity:1,transform:"translateY(0)"}],{duration:190,easing:"ease-out"});
+ }
  refreshPage();
 }
 function pageHead(title,subtitle,button=""){return `<div class="page-head"><div><h3>${title}</h3><p>${subtitle}</p></div><div class="head-actions">${button}</div></div>`}
-function stat(label,value,note,icon){return `<div class="stat-card"><div class="stat-top"><span>${label}</span><span class="stat-icon">${icon}</span></div><div class="stat-value">${value}</div><div class="stat-note">${note}</div></div>`}
+function glyph(name){
+ return `<svg class="glyph" aria-hidden="true"><use href="/icons.svg#${name}"></use></svg>`;
+}
+
+function inventoryCharts(assets,stock){
+ const fixed=assets.reduce((total,row)=>total+Number(row.purchaseCost||0),0);
+ const supplies=stock.reduce((total,row)=>total+Number(row.quantity||0)*Number(row.unitCost||0),0);
+ const total=fixed+supplies;
+ const share=total>0 && fixed>=0 && supplies>=0 ? fixed/total*100 : null;
+ const counts=new Map();
+ for(const row of assets){
+   const category=row.category||"Uncategorized";
+   counts.set(category,(counts.get(category)||0)+1);
+ }
+ const categories=[...counts].sort((a,b)=>b[1]-a[1]);
+ const bars=categories.map(([name,count])=>`
+   <div class="category-row">
+     <span>${esc(name)}</span><span class="track"><i style="width:${count/assets.length*100}%"></i></span>
+     <strong>${count}</strong>
+   </div>`).join("");
+ return `<div class="insights">
+   <section class="valuation">
+     <div class="valuation-copy">
+       <h3>Inventory value</h3>
+       <div class="total-value">${money(total)}</div>
+       <div class="value-line">Fixed assets <b>${money(fixed)}</b></div>
+       <div class="value-line">Consumables <b>${money(supplies)}</b></div>
+     </div>
+     <div class="ring ${share===null?"empty-ring":""}" style="--share:${share||0}%" aria-hidden="true">
+       <div>${share===null?glyph("chart-pie"):`<strong>${Math.round(share)}%</strong><small>Fixed assets</small>`}</div>
+     </div>
+   </section>
+   <section class="panel categories">
+     <div class="panel-head"><h3>Assets by category</h3><button class="jump" data-page="assets">View assets ${glyph("arrow-up-right")}</button></div>
+     ${bars||`<div class="no-assets">${glyph("package")}<span>Register an asset to see its category here.</span></div>`}
+   </section>
+ </div>`;
+}
+
+function stat(label,value,note,icon){return `<div class="stat-card"><div class="stat-top"><span>${label}</span><span class="stat-icon">${glyph(icon)}</span></div><div class="stat-value">${value}</div><div class="stat-note">${note}</div></div>`}
 function renderDashboard(){
  const assets=state.data.assets||[],stock=state.data.stock||[],maintenance=state.data.maintenance||[],projects=state.data.projects||[];
  const low=stock.filter(x=>Number(x.quantity||0)<=Number(x.reorderLevel||0)).length;
  const open=maintenance.filter(x=>!["Completed","Cancelled"].includes(x.status)).length;
- const value=assets.reduce((s,x)=>s+Number(x.purchaseCost||0),0)+stock.reduce((s,x)=>s+Number(x.quantity||0)*Number(x.unitCost||0),0);
  const activity=(state.data.activity||[]).slice(0,7);
- return `${pageHead("Company overview","A live view of Aerovhyn's physical assets, inventory and operations.")}
- <div class="stats-grid">${stat("Registered assets",assets.length,"Individually tracked property","▣")}${stat("Stock line items",stock.length,"Consumable inventory records","▤")}${stat("Low-stock alerts",low,low?"Items at or below reorder level":"No items below reorder level","!")}${stat("Open maintenance",open,"Tasks requiring attention","⚙")}</div>
- <div class="dashboard-grid"><section class="panel"><div class="panel-head"><h3>Quick actions</h3><small>COMMON WORKFLOWS</small></div><div class="quick-grid"><button class="quick-link" data-new="assets"><b>＋ Register an asset</b><small>Add a laptop, drone, tool or equipment</small></button><button class="quick-link" data-new="stock"><b>＋ Add stock item</b><small>Create a new SKU and opening quantity</small></button><button class="quick-link" data-new="maintenance"><b>＋ Schedule maintenance</b><small>Create a service or inspection task</small></button><button class="quick-link" data-new="procurement"><b>＋ Record purchase</b><small>Register PO, vendor and invoice details</small></button></div><div class="panel-head" style="margin-top:25px"><h3>Inventory valuation</h3><small>RECORDED PURCHASE COST</small></div><div class="stat-value">${money(value)}</div><div class="stat-note">Assets purchase cost + available stock value</div></section>
- <section class="panel"><div class="panel-head"><h3>Recent activity</h3><small>LAST 7 EVENTS</small></div><div class="activity-list">${activity.length?activity.map(a=>`<div class="activity-row"><i class="activity-bullet"></i><div><b>${esc(a.action)} · ${esc(a.entity)}${a.unconfirmed?" · Completion unconfirmed":""}</b><small>${esc(a.username)} · ${date(a.at)} ${esc(a.details||"")}</small></div></div>`).join(""):`<div class="empty">No activity recorded yet.</div>`}</div></section></div>`;
+ return `${inventoryCharts(assets,stock)}
+ <div class="stats-grid">${stat("Registered assets",assets.length,"Individually tracked property","package")}${stat("Stock line items",stock.length,"Consumable inventory records","layers")}${stat("Low-stock alerts",low,low?"Items at or below reorder level":"No items below reorder level","triangle-alert")}${stat("Open maintenance",open,"Tasks requiring attention","wrench")}</div>
+ <div class="dashboard-grid"><section class="panel"><div class="panel-head"><h3>Quick actions</h3></div><div class="quick-grid"><button class="quick-link" data-new="assets">${glyph("plus")}<b>Register an asset</b><small>Add a laptop, drone, tool or equipment</small></button><button class="quick-link" data-new="stock">${glyph("plus")}<b>Add stock item</b><small>Create a new SKU and opening quantity</small></button><button class="quick-link" data-new="maintenance">${glyph("plus")}<b>Schedule maintenance</b><small>Create a service or inspection task</small></button><button class="quick-link" data-new="procurement">${glyph("plus")}<b>Record purchase</b><small>Register PO, vendor and invoice details</small></button></div></section>
+ <section class="panel"><div class="panel-head"><h3>Recent activity</h3><button class="jump" data-page="activity">View log ${glyph("arrow-up-right")}</button></div><div class="activity-list">${activity.length?activity.map(a=>`<div class="activity-row"><i class="activity-bullet"></i><div><b>${esc(a.action)} · ${esc(a.entity)}${a.unconfirmed?" · Completion unconfirmed":""}</b><small>${esc(a.username)} · ${date(a.at)} ${esc(a.details||"")}</small></div></div>`).join(""):`<div class="empty">No activity recorded yet.</div>`}</div></section></div>`;
 }
 function renderTable(page){
  let rows=state.data[page]||[];
@@ -218,7 +259,7 @@ function renderMovements(){
 function renderMaintenance(){
  const rows=state.data.maintenance||[];
  return `${pageHead("Maintenance","Plan recurring tasks, inspections, repairs and calibration.",`<button class="primary" data-new="maintenance">＋ Schedule task</button>`)}
- <div class="stats-grid">${stat("Total tasks",rows.length,"All maintenance records","⚙")}${stat("Open",rows.filter(x=>x.status==="Open").length,"Awaiting work","○")}${stat("In progress",rows.filter(x=>x.status==="In progress").length,"Currently being worked on","◷")}${stat("Completed",rows.filter(x=>x.status==="Completed").length,"Closed tasks","✓")}</div>
+ <div class="stats-grid">${stat("Total tasks",rows.length,"All maintenance records","wrench")}${stat("Open",rows.filter(x=>x.status==="Open").length,"Awaiting work","circle")}${stat("In progress",rows.filter(x=>x.status==="In progress").length,"Currently being worked on","clock")}${stat("Completed",rows.filter(x=>x.status==="Completed").length,"Closed tasks","circle-check")}</div>
  <section class="panel"><div class="panel-head"><h3>Maintenance schedule</h3><small>${rows.length} TASKS</small></div>${rows.length?rows.map(x=>`<div class="maintenance-card"><div style="display:flex;justify-content:space-between;gap:12px"><b>${esc(x.title)}</b>${tag(x.status)}</div><p>${esc(x.taskType)} · ${esc(x.assetId||"No asset linked")} · Due ${date(x.dueDate)}</p><div class="maintenance-meta">${tag(x.priority)}<span class="tag">Assigned: ${esc(x.assignedTo||"Unassigned")}</span><span class="tag">ID: ${esc(x.id)}</span></div><div class="row-actions" style="margin-top:12px"><button class="mini-btn" data-edit="${esc(x.id)}" data-edit-page="maintenance">Edit task</button><button class="mini-btn" data-delete="${esc(x.id)}" data-delete-page="maintenance">Delete</button></div></div>`).join(""):`<div class="empty">No maintenance tasks scheduled.</div>`}</section>`;
 }
 function auditValue(value){
@@ -337,7 +378,11 @@ $("#recordForm").addEventListener("submit",saveRecord);
 $("#closeDialog").addEventListener("click",()=>$("#recordDialog").close());
 $("#cancelDialog").addEventListener("click",()=>$("#recordDialog").close());
 $("#logoutBtn").addEventListener("click",logout);
-$("#refreshBtn").addEventListener("click",()=>refreshPage(true));
+$("#refreshBtn").addEventListener("click",async()=>{
+ const button=$("#refreshBtn");
+ button.disabled=true;
+ try{await refreshPage(true)}finally{button.disabled=false}
+});
 $("#menuBtn").addEventListener("click",()=>$("#sidebar").classList.toggle("open"));
 document.addEventListener("input",e=>{
  if(e.target.id==="tableSearch"){const q=e.target.value.toLowerCase();document.querySelectorAll("#tableBody tr[data-row]").forEach(tr=>tr.hidden=!tr.textContent.toLowerCase().includes(q))}
